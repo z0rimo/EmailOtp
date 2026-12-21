@@ -40,17 +40,27 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/environments/nuget-release" \
             --jq '.protection_rules[].type' | grep -qx required_reviewers
+      # CI runs the Windows and database tests; this workflow does not repeat them.
+      - name: Require a successful CI run for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main" \
+            --jq '.workflow_runs[0].conclusion' | grep -qx success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
       - name: Check the version
         run: test "$(dotnet msbuild src/EmailOtp.Core -getProperty:Version)" = "$VERSION"
       - run: dotnet restore
       - run: dotnet build -c Release --no-restore -p:ContinuousIntegrationBuild=true
-      - run: dotnet test -c Release --no-build
+      - run: dotnet test tests/EmailOtp.Tests -c Release --no-build
       - name: Pack once
         id: pack
         run: |
