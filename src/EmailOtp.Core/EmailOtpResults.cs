@@ -39,7 +39,7 @@ public sealed record EmailOtpVerifyResult
     public static EmailOtpVerifyResult Success(string email, string purpose) =>
         new() { Succeeded = true, Email = email, Purpose = purpose };
 
-    public static EmailOtpVerifyResult Fail(
+    internal static EmailOtpVerifyResult Fail(
         EmailOtpFailureReason reason, string email, string purpose, int remainingAttempts = 0) =>
         new()
         {

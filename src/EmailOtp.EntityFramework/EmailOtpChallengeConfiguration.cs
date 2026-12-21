@@ -37,7 +37,7 @@ internal sealed class EmailOtpChallengeConfiguration : IEntityTypeConfiguration<
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Email).IsRequired().HasMaxLength(EmailOtpSchema.EmailColumnLength);
-        builder.Property(x => x.Purpose).IsRequired().HasMaxLength(EmailOtpSchema.PurposeColumnLength);
+        builder.Property(x => x.Purpose).IsRequired().HasMaxLength(65);
         builder.Property(x => x.CodeHash).IsRequired().HasMaxLength(EmailOtpSchema.CodeHashColumnBytes);
         builder.Property(x => x.Status).IsRequired();
         builder.Property(x => x.AttemptCount).IsRequired();
