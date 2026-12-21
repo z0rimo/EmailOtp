@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using EmailOtp;
 using Microsoft.EntityFrameworkCore;
@@ -68,11 +69,29 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
         if (lifetime <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(lifetime), "Activation lifetime must be positive.");
 
+        // The mail is already out, so everything that can be repeated safely is repeated here rather than by the
+        // caller. A retrying execution strategy only accepts a transaction it can replay as a whole; inside a
+        // strategy the caller is already running, this one steps aside and runs the delegate once.
+        var commitSent = new StrongBox<bool>();
+        return await _db.Database.CreateExecutionStrategy().ExecuteAsync(
+            ct => ActivateCoreAsync(challengeId, lifetime, commitSent, ct), cancellationToken);
+    }
+
+    /// <summary>
+    /// The replayable part of activation. <paramref name="commitSent"/> records, across replays, that a promotion
+    /// of this challenge may have been committed.
+    /// </summary>
+    private async Task<EmailOtpActivationResult> ActivateCoreAsync(
+        Guid challengeId, TimeSpan lifetime, StrongBox<bool> commitSent, CancellationToken cancellationToken)
+    {
         // Atomic supersede-and-promote inside one transaction (rollback restores the old active if anything
         // fails, so a failed replacement never leaves the slot with no active code). On SQLite the transaction
         // is BEGIN IMMEDIATE: write ownership is taken at BEGIN, so two overlapping activations serialize there
         // instead of hitting the shared->exclusive lock-upgrade deadlock. Recognized concurrency/unique/
-        // transient-lock failures roll back and retry (bounded, with jitter); anything else propagates.
+        // transient-lock failures roll back and retry (bounded, with jitter). A commit that fails for any other
+        // reason may still have reached the server, so it is settled once by looking at the row again; anything
+        // else propagates.
+        var settled = false;
         for (var attempt = 0; ; attempt++)
         {
             // Acquire the transaction inside the try so a busy/locked failure on BEGIN IMMEDIATE — the most
@@ -80,6 +99,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
             IDbContextTransaction? tx = null;
             DbTransaction? sqliteTx = null;
             var openedConnection = false;
+            var committing = false;
             try
             {
                 (tx, sqliteTx, openedConnection) = await BeginActivationTransactionAsync(cancellationToken);
@@ -88,8 +108,10 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                 if (pending is null || pending.Status != EmailOtpChallengeStatus.PendingDelivery)
                 {
                     await tx.RollbackAsync(cancellationToken);
-                    if (pending is { Status: EmailOtpChallengeStatus.Active })
-                        return new EmailOtpActivationResult(pending.ExpiresAt); // already activated — idempotent
+                    // Already activated — idempotent. If our own commit went out, any other status means the code
+                    // was activated and has since been used, locked, replaced or expired.
+                    if (pending is not null && (pending.Status == EmailOtpChallengeStatus.Active || commitSent.Value))
+                        return new EmailOtpActivationResult(pending.ExpiresAt);
                     throw new EmailOtpConcurrencyException("Challenge could not be activated (no longer pending).");
                 }
 
@@ -131,6 +153,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                 pending.RowVersion = NewToken();
                 await _db.SaveChangesAsync(cancellationToken);
 
+                committing = commitSent.Value = true;
                 await tx.CommitAsync(cancellationToken);
                 return new EmailOtpActivationResult(pending.ExpiresAt);
             }
@@ -142,6 +165,11 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                 if (attempt >= MaxRetries - 1)
                     throw new EmailOtpConcurrencyException("Activation could not complete due to repeated conflicts.");
                 await JitterAsync(cancellationToken);
+            }
+            catch (Exception) when (committing && !settled)
+            {
+                settled = true;
+                await SafeRollbackAsync(tx!, cancellationToken);
             }
             finally
             {
