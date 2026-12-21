@@ -1,0 +1,248 @@
+using System.Data.Common;
+using EmailOtp.IntegrationTests.Databases;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace EmailOtp.IntegrationTests;
+
+/// <summary>
+/// Activation runs after the mail has gone out, so it has to survive retrying execution strategies, transient
+/// faults and lost commit responses by itself: the whole request must never be repeated.
+/// </summary>
+public abstract class ActivationReliabilityTests
+{
+    private const string Email = "user@example.com";
+
+    protected abstract Task<TestDatabase> CreateDatabaseAsync();
+
+    /// <summary>Turns on the provider's retrying strategy, with division by zero added as a transient error.</summary>
+    protected abstract void EnableRetry(TestDatabase database, DbContextOptionsBuilder builder);
+
+    public enum Strategy { Default, Retrying, RetryingInsideSingleAttempt }
+
+    [Theory]
+    [InlineData(Strategy.Default)]
+    [InlineData(Strategy.Retrying)]
+    [InlineData(Strategy.RetryingInsideSingleAttempt)]
+    public async Task Codes_are_issued_replaced_and_verified(Strategy strategy)
+    {
+        await using var database = await CreateDatabaseAsync();
+        await using var app = CreateApp(database, strategy);
+
+        var first = await RequestAsync(database, app, strategy);
+        var second = await RequestAsync(database, app, strategy);
+
+        Assert.Equal(2, app.Outbox.Count);
+        if (first != second)
+            Assert.False((await app.VerifyAsync(Email, first)).Succeeded);
+        Assert.True((await app.VerifyAsync(Email, second)).Succeeded);
+        Assert.False((await app.VerifyAsync(Email, second)).Succeeded);
+    }
+
+    [Fact]
+    public async Task Transient_faults_repeat_the_activation_but_not_the_mail()
+    {
+        await using var database = await CreateDatabaseAsync();
+        var transient = await Assert.ThrowsAnyAsync<DbException>(() => database.ScalarAsync("SELECT 1/0"));
+        var fault = new FailUpdates(transient, times: 2);
+        await using var app = CreateApp(database, Strategy.Retrying, fault);
+
+        var code = await app.RequestCodeAsync(Email);
+
+        Assert.Equal(2, fault.Count);
+        Assert.Equal(1, app.Outbox.Count);
+        Assert.True((await app.VerifyAsync(Email, code)).Succeeded);
+    }
+
+    [Fact]
+    public async Task Without_a_retrying_strategy_other_faults_are_not_repeated()
+    {
+        await using var database = await CreateDatabaseAsync();
+        var error = await Assert.ThrowsAnyAsync<DbException>(() => database.ScalarAsync("SELECT 1/0"));
+        var fault = new FailUpdates(error, times: int.MaxValue);
+        await using var app = CreateApp(database, Strategy.Default, fault);
+
+        var thrown = await Assert.ThrowsAsync<DbUpdateException>(() => app.RequestCodeAsync(Email));
+
+        Assert.Same(error, thrown.InnerException);
+        Assert.Equal(1, fault.Count);
+        Assert.Equal(1, app.Outbox.Count);
+    }
+
+    [Theory]
+    [InlineData(Strategy.Default, true)]
+    [InlineData(Strategy.Default, false)]
+    [InlineData(Strategy.Retrying, true)]
+    [InlineData(Strategy.Retrying, false)]
+    [InlineData(Strategy.RetryingInsideSingleAttempt, true)]
+    [InlineData(Strategy.RetryingInsideSingleAttempt, false)]
+    public async Task Unknown_commit_outcome_is_settled_without_a_second_mail(Strategy strategy, bool committed)
+    {
+        await using var database = await CreateDatabaseAsync();
+        var fault = new FailCommits(committed, times: 1);
+        await using var app = CreateApp(database, strategy, fault);
+
+        var code = await RequestAsync(database, app, strategy);
+
+        Assert.Equal(1, app.Outbox.Count);
+        Assert.Equal(committed ? 1 : 2, fault.Commits); // an activation that did commit is not repeated
+        Assert.True((await app.VerifyAsync(Email, code)).Succeeded);
+        Assert.False((await app.VerifyAsync(Email, code)).Succeeded);
+    }
+
+    [Fact]
+    public async Task Code_used_before_the_lost_commit_is_settled_counts_as_activated()
+    {
+        await using var database = await CreateDatabaseAsync();
+        await using var other = database.CreateApp();
+        EmailOtpApp? app = null;
+        var fault = new FailCommits(committed: true, times: 1)
+        {
+            BeforeFailing = async () => Assert.True((await other.VerifyAsync(Email, app!.Outbox.LastCode(Email))).Succeeded),
+        };
+        await using var issuing = app = CreateApp(database, Strategy.Default, fault);
+
+        var code = await issuing.RequestCodeAsync(Email); // does not throw
+
+        Assert.Equal(1, issuing.Outbox.Count);
+        Assert.False((await issuing.VerifyAsync(Email, code)).Succeeded); // and does not bring the code back
+    }
+
+    [Fact]
+    public async Task Commits_that_keep_failing_surface_the_original_error_and_keep_the_old_code()
+    {
+        await using var database = await CreateDatabaseAsync();
+        await using var setup = database.CreateApp();
+        var old = await setup.RequestCodeAsync(Email);
+        var fault = new FailCommits(committed: false, times: int.MaxValue);
+        await using var app = CreateApp(database, Strategy.Default, fault);
+
+        await Assert.ThrowsAsync<CommitFault>(() => app.RequestCodeAsync(Email));
+
+        Assert.Equal(2, fault.Commits);
+        Assert.Equal(1, app.Outbox.Count);
+        Assert.True((await setup.VerifyAsync(Email, old)).Succeeded);
+    }
+
+    protected EmailOtpApp CreateApp(TestDatabase database, Strategy strategy, params IInterceptor[] interceptors)
+        => database.CreateApp(configure: o =>
+        {
+            if (strategy != Strategy.Default)
+                EnableRetry(database, o);
+            o.AddInterceptors(interceptors);
+        });
+
+    /// <summary>Requests a code, inside a single-attempt strategy if asked: the workaround applications used.</summary>
+    private static async Task<string> RequestAsync(TestDatabase database, EmailOtpApp app, Strategy strategy)
+    {
+        if (strategy != Strategy.RetryingInsideSingleAttempt)
+            return await app.RequestCodeAsync(Email);
+        await using var context = database.CreateContext();
+        return await new SingleAttempt(context).ExecuteAsync(() => app.RequestCodeAsync(Email));
+    }
+
+    private sealed class SingleAttempt(DbContext context) : ExecutionStrategy(context, 0, TimeSpan.Zero)
+    {
+        protected override bool ShouldRetryOn(Exception exception) => false;
+    }
+
+    private sealed class CommitFault() : Exception("The connection was lost during commit.");
+
+    /// <summary>Fails commits, either after the server committed (lost response) or instead of committing.</summary>
+    private sealed class FailCommits(bool committed, int times) : DbTransactionInterceptor
+    {
+        public int Commits { get; private set; }
+
+        public Func<Task>? BeforeFailing { get; init; }
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            Commits++;
+            return !committed && Commits <= times ? throw new CommitFault() : new(result);
+        }
+
+        public override async Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (!committed || Commits > times)
+                return;
+            if (BeforeFailing is not null)
+                await BeforeFailing();
+            throw new CommitFault();
+        }
+    }
+
+    /// <summary>Fails the first updates; only activation updates rows while a code is being issued.</summary>
+    private sealed class FailUpdates(Exception error, int times) : DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!command.CommandText.Contains("UPDATE ", StringComparison.Ordinal) || Count >= times)
+                return new(result);
+            Count++;
+            throw error;
+        }
+    }
+}
+
+[Trait("Database", "SqlServer")]
+public sealed class SqlServerActivationReliabilityTests : ActivationReliabilityTests
+{
+    protected override async Task<TestDatabase> CreateDatabaseAsync() => await SqlServerDatabase.CreateAsync();
+
+    protected override void EnableRetry(TestDatabase database, DbContextOptionsBuilder builder)
+        => builder.UseSqlServer(((SqlServerDatabase)database).ConnectionString,
+            o => o.EnableRetryOnFailure(3, TimeSpan.FromMilliseconds(50), [8134]));
+
+    [Theory]
+    [InlineData(Strategy.Default)]
+    [InlineData(Strategy.Retrying)]
+    public async Task Connection_killed_at_commit_is_recovered(Strategy strategy)
+    {
+        await using var database = await CreateDatabaseAsync();
+        await using var app = CreateApp(database, strategy, new KillSessionAtCommit(database));
+
+        var code = await app.RequestCodeAsync("user@example.com");
+
+        Assert.Equal(1, app.Outbox.Count);
+        Assert.True((await app.VerifyAsync("user@example.com", code)).Succeeded);
+    }
+
+    /// <summary>Ends the server session just before the first commit, so the driver reports a real broken connection.</summary>
+    private sealed class KillSessionAtCommit(TestDatabase database) : DbTransactionInterceptor
+    {
+        private bool _done;
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            if (_done)
+                return result;
+            _done = true;
+            await using var command = transaction.Connection!.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "SELECT @@SPID";
+            var session = Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken));
+            await database.ScalarAsync($"KILL {session}");
+            return result;
+        }
+    }
+}
+
+[Trait("Database", "PostgreSQL")]
+public sealed class PostgreSqlActivationReliabilityTests : ActivationReliabilityTests
+{
+    protected override async Task<TestDatabase> CreateDatabaseAsync() => await PostgreSqlDatabase.CreateAsync();
+
+    protected override void EnableRetry(TestDatabase database, DbContextOptionsBuilder builder)
+        => builder.UseNpgsql(((PostgreSqlDatabase)database).ConnectionString,
+            o => o.EnableRetryOnFailure(3, TimeSpan.FromMilliseconds(50), ["22012"]));
+}
