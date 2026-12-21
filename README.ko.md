@@ -242,6 +242,10 @@ EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
 
 `IEmailOtpStore`에는 만료 row 정기 정리를 위한 `PurgeExpiredAsync(now)`도 있습니다.
 
+## 기여하기
+
+[기여 안내(영어)](https://github.com/z0rimo/EmailOtp/blob/main/CONTRIBUTING.md)를 참고하세요.
+
 ## 라이선스
 
 MIT

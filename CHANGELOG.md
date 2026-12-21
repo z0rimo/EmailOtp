@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - [Security policy](SECURITY.md) with a private way to report vulnerabilities. ([#2](https://github.com/z0rimo/EmailOtp/pull/2))
 - [Minimal API sample](samples/README.md) with tests. ([#4](https://github.com/z0rimo/EmailOtp/pull/4))
 - Tests for each target framework on its own runtime, on Linux and Windows, and integration tests on SQL Server, PostgreSQL and SQLite. ([#5](https://github.com/z0rimo/EmailOtp/pull/5))
+- [Contributing guide](CONTRIBUTING.md) and a pull request template. ([#15](https://github.com/z0rimo/EmailOtp/pull/15))
 
 ### Changed
 
