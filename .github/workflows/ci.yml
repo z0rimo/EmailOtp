@@ -6,15 +6,22 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
+      # Each target framework is tested on its own runtime.
       - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
 
       - name: Restore
         run: dotnet restore
@@ -23,4 +30,62 @@ jobs:
         run: dotnet build -c Release --no-restore
 
       - name: Test
-        run: dotnet test -c Release --no-build
+        run: dotnet test tests/EmailOtp.Tests -c Release --no-build --logger "console;verbosity=detailed"
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build -c Release --no-restore
+
+      - name: Test
+        run: dotnet test tests/EmailOtp.Tests -c Release --no-build --logger "console;verbosity=detailed"
+
+      - name: Test on SQLite files
+        run: dotnet test tests/EmailOtp.IntegrationTests -c Release --no-build --filter "Database=SQLite"
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: Throwaway-${{ github.run_id }}
+        ports: ['1433:1433']
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -U sa -P $MSSQL_SA_PASSWORD -Q 'SELECT 1'"
+          --health-interval 5s --health-timeout 5s --health-retries 24
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: Throwaway-${{ github.run_id }}
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 24
+    env:
+      EMAILOTP_TEST_SQLSERVER: Server=localhost,1433;User ID=sa;Password=Throwaway-${{ github.run_id }};TrustServerCertificate=True
+      EMAILOTP_TEST_POSTGRESQL: Host=localhost;Username=postgres;Password=Throwaway-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
+
+      - name: Test on SQL Server, PostgreSQL and SQLite
+        run: dotnet test tests/EmailOtp.IntegrationTests -c Release --logger "console;verbosity=detailed"

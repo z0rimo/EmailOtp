@@ -1,0 +1,41 @@
+<Project>
+
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!-- Every shipped target framework is tested on its own runtime. No RollForward to another major version:
+       if a runtime is missing, the run fails instead of silently testing on a newer one. -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- The lowest EF Core version each package target accepts (see EmailOtp.EntityFramework.csproj). -->
+  <PropertyGroup>
+    <TestEfVersion Condition="'$(TargetFramework)' == 'net8.0'">8.0.11</TestEfVersion>
+    <TestEfVersion Condition="'$(TargetFramework)' == 'net9.0'">9.0.17</TestEfVersion>
+    <TestEfVersion Condition="'$(TargetFramework)' == 'net10.0'">10.0.9</TestEfVersion>
+    <TestDiVersion>$(TestEfVersion)</TestDiVersion>
+    <TestDiVersion Condition="'$(TargetFramework)' == 'net8.0'">8.0.1</TestDiVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="$(TestEfVersion)" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="$(TestEfVersion)" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="$(TestDiVersion)" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <!-- Overrides the version EF Core Sqlite brings in (GHSA-2m69-gcr7-jv3q). -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
+    <!-- Overrides 9.0.4, which EF Core SqlServer 10.0.9 brings in through SqlClient (GHSA-846f-f764-76mx, GHSA-2fmv-rv2c-59x7). -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="9.0.23" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="TestTargetFramework" Value="$(TargetFramework)" />
+    <AssemblyMetadata Include="TestEfVersion" Value="$(TestEfVersion)" />
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/*.cs" LinkBase="Shared" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
