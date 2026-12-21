@@ -37,7 +37,7 @@ CI on the `main` branch runs the [integration tests](../tests/EmailOtp.Integrati
 | PostgreSQL | 17, with a [PostgreSQL index filter](../README.md#providers--storage-notes) |
 | SQLite | The version bundled with the test project |
 
-Other databases and versions are not tested. Retrying execution strategies such as `EnableRetryOnFailure` need a [separate context](../README.md#providers--storage-notes).
+Other databases and versions are not tested. Version 0.2.0 needs a [separate context](../README.md#providers--storage-notes) when you use a retrying execution strategy such as `EnableRetryOnFailure`; the `main` branch does not.
 
 ## Security
 

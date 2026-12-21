@@ -20,6 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The README install commands use the real package IDs, `Zolab.EmailOtp` and `Zolab.EmailOtp.EntityFramework`. The README inside the 0.2.0 packages still shows the wrong ones. ([#3](https://github.com/z0rimo/EmailOtp/pull/3))
 - A clean clone restores and builds again; a build-time dependency with a known vulnerability had made restore fail. ([#1](https://github.com/z0rimo/EmailOtp/pull/1))
+- Concurrent requests for the same address no longer fail with a raw database error on SQL Server sessions in languages other than English, and a verification chosen as a deadlock victim is retried and counted once. ([#13](https://github.com/z0rimo/EmailOtp/pull/13))
+- `RequestAsync` works with retrying execution strategies such as `EnableRetryOnFailure`: a transient fault repeats the activation, not the mail. A lost response to the activation commit no longer makes a working code look failed. ([#14](https://github.com/z0rimo/EmailOtp/pull/14))
 
 ## [0.2.0] - 2026-06-24
 

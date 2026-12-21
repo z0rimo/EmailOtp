@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using EmailOtp;
 using Microsoft.EntityFrameworkCore;
@@ -68,11 +69,29 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
         if (lifetime <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(lifetime), "Activation lifetime must be positive.");
 
+        // The mail is already out, so everything that can be repeated safely is repeated here rather than by the
+        // caller. A retrying execution strategy only accepts a transaction it can replay as a whole; inside a
+        // strategy the caller is already running, this one steps aside and runs the delegate once.
+        var pendingExpiry = new StrongBox<DateTimeOffset?>();
+        return await _db.Database.CreateExecutionStrategy().ExecuteAsync(
+            ct => ActivateCoreAsync(challengeId, lifetime, pendingExpiry, ct), cancellationToken);
+    }
+
+    /// <summary>
+    /// The replayable part of activation. <paramref name="pendingExpiry"/> keeps, across replays, the expiry the
+    /// row had while pending. Only a promotion changes it, so a different value proves that one was committed.
+    /// </summary>
+    private async Task<EmailOtpActivationResult> ActivateCoreAsync(
+        Guid challengeId, TimeSpan lifetime, StrongBox<DateTimeOffset?> pendingExpiry, CancellationToken cancellationToken)
+    {
         // Atomic supersede-and-promote inside one transaction (rollback restores the old active if anything
         // fails, so a failed replacement never leaves the slot with no active code). On SQLite the transaction
         // is BEGIN IMMEDIATE: write ownership is taken at BEGIN, so two overlapping activations serialize there
         // instead of hitting the shared->exclusive lock-upgrade deadlock. Recognized concurrency/unique/
-        // transient-lock failures roll back and retry (bounded, with jitter); anything else propagates.
+        // transient-lock failures roll back and retry (bounded, with jitter). A commit that fails for any other
+        // reason may still have reached the server, so it is settled once by looking at the row again; anything
+        // else propagates.
+        var settled = false;
         for (var attempt = 0; ; attempt++)
         {
             // Acquire the transaction inside the try so a busy/locked failure on BEGIN IMMEDIATE — the most
@@ -80,6 +99,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
             IDbContextTransaction? tx = null;
             DbTransaction? sqliteTx = null;
             var openedConnection = false;
+            var committing = false;
             try
             {
                 (tx, sqliteTx, openedConnection) = await BeginActivationTransactionAsync(cancellationToken);
@@ -88,10 +108,15 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                 if (pending is null || pending.Status != EmailOtpChallengeStatus.PendingDelivery)
                 {
                     await tx.RollbackAsync(cancellationToken);
-                    if (pending is { Status: EmailOtpChallengeStatus.Active })
-                        return new EmailOtpActivationResult(pending.ExpiresAt); // already activated — idempotent
+                    // Already activated — idempotent. That includes a code whose commit response was lost and that
+                    // has since been used, locked or replaced; a row that ended while pending keeps its expiry.
+                    if (pending is not null && (pending.Status == EmailOtpChallengeStatus.Active
+                            || (pendingExpiry.Value is { } before && pending.ExpiresAt != before)))
+                        return new EmailOtpActivationResult(pending.ExpiresAt);
                     throw new EmailOtpConcurrencyException("Challenge could not be activated (no longer pending).");
                 }
+
+                pendingExpiry.Value = pending.ExpiresAt;
 
                 // On SQLite (BEGIN IMMEDIATE) we hold write ownership, so this clock read and the commit below
                 // happen with no further lock waiting — the delivery deadline is evaluated effectively at write
@@ -131,6 +156,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                 pending.RowVersion = NewToken();
                 await _db.SaveChangesAsync(cancellationToken);
 
+                committing = true;
                 await tx.CommitAsync(cancellationToken);
                 return new EmailOtpActivationResult(pending.ExpiresAt);
             }
@@ -142,6 +168,11 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                 if (attempt >= MaxRetries - 1)
                     throw new EmailOtpConcurrencyException("Activation could not complete due to repeated conflicts.");
                 await JitterAsync(cancellationToken);
+            }
+            catch (Exception) when (committing && !settled)
+            {
+                settled = true;
+                await SafeRollbackAsync(tx!, cancellationToken);
             }
             finally
             {
@@ -287,7 +318,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
             var beginImmediate = conn.GetType().GetMethod("BeginTransaction", new[] { typeof(IsolationLevel), typeof(bool) })
                 ?? throw new InvalidOperationException("SqliteConnection.BeginTransaction(IsolationLevel, bool) not found.");
             // Reflection avoids a hard Microsoft.Data.Sqlite dependency; a busy/locked SqliteException surfaces
-            // wrapped in TargetInvocationException, which IsTransientLock recognizes by walking the chain.
+            // wrapped in TargetInvocationException, which IsSqliteBusy recognizes by walking the chain.
             sqliteTx = (DbTransaction)beginImmediate.Invoke(conn, new object[] { IsolationLevel.Serializable, false })!;
             var tx = await _db.Database.UseTransactionAsync(sqliteTx, cancellationToken)
                      ?? throw new InvalidOperationException("Failed to adopt the SQLite immediate transaction.");
