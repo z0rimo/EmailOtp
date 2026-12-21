@@ -55,6 +55,10 @@ Other databases and versions are not tested. Version 0.2.0 needs a [separate con
 - [Integration tests](../tests/EmailOtp.IntegrationTests) need SQL Server and PostgreSQL. Without servers, run only the SQLite part: `dotnet test tests/EmailOtp.IntegrationTests --filter "Database=SQLite"`
 - The [CI workflow](../.github/workflows/ci.yml) shows the server versions and the environment variables with the connection strings
 
+## Contributing
+
+- [Contributing guide](../CONTRIBUTING.md): how to build and test, compatibility rules, and which documents to update with a change
+
 ## Release history
 
 - [Changelog](../CHANGELOG.md): what changed in each version, and what is merged but not released

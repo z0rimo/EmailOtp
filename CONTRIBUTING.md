@@ -1,0 +1,38 @@
+# Contributing
+
+Bug reports, fixes and documentation improvements are welcome. For a new feature, please open an [issue](https://github.com/z0rimo/EmailOtp/issues) before writing the code.
+
+**Found a security problem?** Do not open a public issue or pull request. Follow the [security policy](SECURITY.md).
+
+## Build and test
+
+You need the .NET 10 SDK, plus the .NET 8 and 9 runtimes: every target framework is tested on its own runtime. Run these from the repository root:
+
+```bash
+dotnet build
+dotnet test tests/EmailOtp.Tests
+dotnet test tests/EmailOtp.IntegrationTests --filter "Database=SQLite|FullyQualifiedName~SchemaBaselineTests"
+```
+
+None of them needs a database server. If you changed something under `samples/` or the public API, also run:
+
+```bash
+dotnet test samples/Samples.slnx
+```
+
+[CI](.github/workflows/ci.yml) runs the unit tests on Linux and Windows, the integration tests on SQL Server, PostgreSQL and SQLite, the sample tests, and the API compatibility check. You do not need to set up SQL Server or PostgreSQL yourself.
+
+## Compatibility with 0.2.0
+
+Applications already use the published packages, so CI compares each change with version 0.2.0:
+
+- **Public API**: `dotnet pack -c Release -o artifacts` fails if a change breaks it.
+- **Database schema**: `SchemaBaselineTests` fails if a change would make applications add a migration. Do not re-record the `schema-*.txt` files to make it pass.
+
+If your change needs to break either one, open an issue first so we can agree on it before you write the code.
+
+## Update the documentation in the same pull request
+
+- **[docs/INDEX.md](docs/INDEX.md)**: update it when you add, change or remove a document, a sample, a public feature, or a database or framework that the tests cover. If it needs no update, say so in the pull request.
+- **[CHANGELOG.md](CHANGELOG.md)**: add one line under `Unreleased` for a change that users should know about.
+- **README**: `README.md` and `README.ko.md` have the same content. If you cannot write Korean, update the English one and mention it in the pull request.

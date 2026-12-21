@@ -253,6 +253,10 @@ of the interface (a later registration wins).
 
 `IEmailOtpStore` also exposes `PurgeExpiredAsync(now)` for periodic cleanup of expired rows.
 
+## Contributing
+
+See the [contributing guide](https://github.com/z0rimo/EmailOtp/blob/main/CONTRIBUTING.md).
+
 ## License
 
 MIT
