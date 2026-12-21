@@ -89,3 +89,15 @@ jobs:
 
       - name: Test on SQL Server, PostgreSQL and SQLite
         run: dotnet test tests/EmailOtp.IntegrationTests -c Release --logger "console;verbosity=detailed"
+
+  samples:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test the samples
+        run: dotnet test samples/Samples.slnx -c Release
