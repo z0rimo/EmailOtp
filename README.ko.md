@@ -11,8 +11,10 @@
 
 ## 왜 필요한가
 
-ASP.NET Core에는 "이메일로 로그인 코드를 보내는" 1급 기능이 없습니다. 직접 구현하면 보통 정작
-중요한 부분을 놓칩니다: **원자적 일회성 소비**, **동시성 환경에서의 무차별 대입 시도 제한**,
+ASP.NET Core Identity의 이메일 토큰 제공자로도 짧은 코드를 메일로 보낼 수 있습니다. 다만 그 코드는 시각과
+사용자의 security stamp로 계산한 값이라 발급·사용 기록이 남지 않고, Identity 사용자가 있어야 합니다. 이미
+Identity를 쓰고 있고 그것으로 충분하다면 그 기능을 쓰세요. 저장형 코드를 직접 구현하면 보통 정작 중요한 부분을
+놓칩니다: **원자적 일회성 소비**, **동시성 환경에서의 무차별 대입 시도 제한**,
 **작은 코드 공간의 안전한 해싱**. EmailOtp는 딱 그 부분만 패키지화했고, 그 이상은 하지 않습니다 —
 사용자 생성이나 토큰 발급은 **하지 않습니다**. 코드 검증은 그 사람이 해당 받은편지함을 통제한다는
 사실만 증명할 뿐이며, 그다음(사용자 조회/생성, JWT·쿠키 발급)은 애플리케이션의 몫으로 남습니다.
@@ -50,76 +52,122 @@ challenge 수명주기: `PendingDelivery → Active → (Verified | Superseded |
 ## 설치
 
 ```bash
-dotnet add package EmailOtp                 # 저장소 독립 코어
-dotnet add package EmailOtp.EntityFramework # EF Core 저장소 어댑터
+dotnet add package Zolab.EmailOtp                 # 저장소 독립 코어
+dotnet add package Zolab.EmailOtp.EntityFramework # EF Core 저장소 어댑터
 ```
 
-대상 프레임워크: **net8.0+**.
+패키지 ID는 `Zolab.`으로 시작하지만 네임스페이스는 그렇지 않습니다:
+
+| 패키지 ID                        | 네임스페이스               |
+|----------------------------------|----------------------------|
+| `Zolab.EmailOtp`                 | `EmailOtp`                 |
+| `Zolab.EmailOtp.EntityFramework` | `EmailOtp.EntityFramework` |
+
+대상 프레임워크: **net8.0, net9.0, net10.0**.
+
+EF Core 데이터베이스 provider도 필요합니다. 대상 프레임워크와 같은 메이저 버전을 쓰세요. `--version`을 생략하면
+NuGet이 최신 버전을 고르는데, 그 버전이 대상 프레임워크를 지원하지 않을 수 있습니다:
+
+```bash
+dotnet add package Microsoft.EntityFrameworkCore.Sqlite --version "10.*" # net10.0용. net9.0은 "9.*", net8.0은 "8.*"
+```
 
 ## 빠른 시작 (ASP.NET Core + EF Core)
 
-**1. DbContext에 엔티티를 매핑합니다:**
+아래 세 파일이 완전한 앱입니다. `dotnet new web -f net10.0`과 위 패키지에서 시작하세요.
+
+**1. `AppDbContext.cs` — DbContext에 엔티티를 매핑합니다:**
 
 ```csharp
 using EmailOtp.EntityFramework;
+using Microsoft.EntityFrameworkCore;
 
-public class AppDbContext : DbContext
+public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     protected override void OnModelCreating(ModelBuilder modelBuilder)
         => modelBuilder.AddEmailOtp();   // EmailOtpChallenges 테이블 추가
 }
 ```
 
-**2. 전달 구현(`IEmailOtpSender`)을 작성합니다:**
+**2. `SmtpOtpSender.cs` — 전달을 구현합니다:**
 
 ```csharp
+using EmailOtp;
+
 public sealed class SmtpOtpSender : IEmailOtpSender
 {
-    public Task SendAsync(string email, string code, string purpose, CancellationToken ct = default)
+    public Task SendAsync(string email, string code, string purpose, CancellationToken cancellationToken = default)
     {
-        // 원하는 방식으로 `code`를 `email`로 전송
+        // 원하는 방식으로 `code`를 `email`로 전송. 로그에는 남기지 마세요
         return Task.CompletedTask;
     }
 }
 ```
 
-**3. 등록합니다 (pepper는 DB가 아니라 환경변수/시크릿 저장소에서):**
+**3. `Program.cs` — 등록하고 사용합니다:**
 
 ```csharp
-builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlServer(connectionString));
+using EmailOtp;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlite("Data Source=app.db"));
 
 builder.Services
     .AddEmailOtp(o => o.Secret = builder.Configuration["EMAILOTP_PEPPER"]!)
     .UseEntityFramework<AppDbContext>()
     .AddSender<SmtpOtpSender>();
-```
 
-**4. 엔드포인트에서 사용합니다:**
+var app = builder.Build();
 
-```csharp
-app.MapPost("/auth/request-code", async (string email, IEmailOtpService otp) =>
+using (var scope = app.Services.CreateScope())
+    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();   // 개발용. 운영에서는 마이그레이션을 쓰세요
+
+app.MapPost("/auth/request-code", async (RequestCode body, IEmailOtpService otp, CancellationToken ct) =>
 {
-    await otp.RequestAsync(email);
+    await otp.RequestAsync(body.Email, cancellationToken: ct);
     return Results.Ok();   // 주소 존재 여부를 노출하지 않습니다
 });
 
-app.MapPost("/auth/verify-code", async (string email, string code, IEmailOtpService otp) =>
+app.MapPost("/auth/verify-code", async (VerifyCode body, IEmailOtpService otp, CancellationToken ct) =>
 {
-    var result = await otp.VerifyAsync(email, code);
+    var result = await otp.VerifyAsync(body.Email, body.Code, cancellationToken: ct);
     if (!result.Succeeded)
         return Results.BadRequest("Invalid or expired code.");   // generic하게 유지
-
-    // result.FailureReason / RemainingAttempts는 로깅/메트릭 용도로는 쓸 수 있지만,
-    // 호출자에게 그대로 노출하지 마세요.
 
     // ↓ 여기부터는 애플리케이션의 몫 — EmailOtp는 여기서 멈춥니다
     // var user = await users.GetOrCreateAsync(result.Email);
     // var jwt  = tokens.Issue(user);
     return Results.Ok();
 });
+
+app.Run();
+
+// 쿼리 문자열이 아니라 JSON 본문으로 받습니다. URL은 접근 로그에 남습니다.
+public sealed record RequestCode(string Email);
+public sealed record VerifyCode(string Email, string Code);
 ```
 
-`EmailOtpChallenges` 테이블 생성을 잊지 마세요 (EF 마이그레이션, 또는 개발 환경에서는 `EnsureCreated`).
+**4. 16바이트 이상의 pepper로 실행합니다** (DB가 아니라 환경변수나 시크릿 저장소에서):
+
+```bash
+EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
+```
+
+재시작하거나 인스턴스가 여러 개여도 같은 값을 유지하세요. 다른 pepper로 발급한 코드는 검증되지 않습니다.
+
+### 처리해야 할 예외
+
+틀렸거나 만료됐거나 이미 쓴 코드는 `VerifyAsync`의 결과로 알려 줍니다. 다음 경우에는 예외가 발생합니다:
+
+| 예외 | 발생 위치 | 경우 |
+|------|-----------|------|
+| `ArgumentException` | 둘 다 | 이메일이나 purpose가 비었거나 너무 길거나, 이메일에 `@`가 없음 |
+| `EmailOtpConcurrencyException` | 둘 다 | 내장 재시도 뒤에도 충돌이 남았거나, 코드의 deadline이 지난 뒤 발송이 끝남 |
+| sender가 던진 예외 | `RequestAsync` | 발송 실패. 새 코드는 활성화되지 않음 |
+
+`RequestAsync` 전에 계정을 조회한다면, 계정이 있든 없든 응답이 같도록 이 예외들을 처리하세요.
 
 ## 설정 (`EmailOtpOptions`)
 
@@ -130,8 +178,8 @@ app.MapPost("/auth/verify-code", async (string email, string code, IEmailOtpServ
 | `Expiry`                          | `10분`       | 코드 수명. |
 | `MaxAttempts`                     | `5`          | challenge가 잠기기 전까지 허용 오답 횟수. |
 | `NormalizeEmailToLowerInvariant`  | `true`       | 정규화 시 이메일 소문자 변환. |
-| `MaxEmailLength`                  | `320`        | 더 긴 이메일은 거부. |
-| `MaxPurposeLength`                | `64`         | 더 긴 purpose는 거부. |
+| `MaxEmailLength`                  | `320`        | 더 긴 이메일은 거부. 3~320. |
+| `MaxPurposeLength`                | `64`         | 더 긴 purpose는 거부. 1~64. |
 
 잘못된 설정(예: pepper 누락/길이 부족)은 `ValidateOnStart`로 startup에서 즉시 실패합니다.
 
@@ -142,16 +190,26 @@ app.MapPost("/auth/verify-code", async (string email, string code, IEmailOtpServ
 
 ## Provider 및 저장소 참고
 
-- **provider 지원 수준:** SQLite는 **integration-tested**(전체 스위트, 실 DB, 동시성 스트레스 테스트 포함).
-  SQL Server는 **live-tested**(실 서버에서 request/verify 플로우 검증, 동시성 스트레스 테스트는 미실시).
+- **provider 지원 수준:** 자동 테스트는 net8.0에서 실제 **SQLite** 데이터베이스로 병렬 검증을 포함한 전체 스위트를
+  실행합니다. **SQL Server**는 생성되는 스키마만 확인하며, 실제 서버에서 실행하는 자동 테스트는 아직 없습니다.
   **그 외 provider는 테스트 전까지 미지원** — 동작할 수는 있으나 미검증입니다.
+- **0.2.0은 재시도 실행 전략을 지원하지 않습니다.** `EnableRetryOnFailure`(SQL Server, Azure SQL) 같은 재시도 전략을
+  켜면 `RequestAsync`가 메일을 보낸 *뒤에* `InvalidOperationException`을 던지고, 그 코드는 동작하지 않습니다.
+  `RequestAsync` 호출을 `CreateExecutionStrategy().ExecuteAsync(...)`로 감싸지 마세요. 재시도할 때마다 메일이 다시
+  나갑니다. 대신 재시도 전략이 없는 전용 컨텍스트를 EmailOtp에 주세요:
+  ```csharp
+  builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlServer(cs, sql => sql.EnableRetryOnFailure()));
+  builder.Services.AddDbContext<OtpDbContext>(o => o.UseSqlServer(cs));   // modelBuilder.AddEmailOtp() 호출
+  // ...
+      .UseEntityFramework<OtpDbContext>()
+  ```
 - **동시 발급:** activation은 기존 코드 supersede + 새 코드 promote를 **한 트랜잭션 안에서 원자적으로** 수행합니다
   (실패 시 rollback이 기존 active를 복원 → 교체 실패가 슬롯을 코드 없는 상태로 남기지 않음). SQLite에서는
   트랜잭션이 **`BEGIN IMMEDIATE`** 라서 BEGIN 시점에 write 소유권을 잡고, 같은 슬롯에 대한 두 activation이
   겹쳐도 거기서 직렬화되어 shared→exclusive 락 업그레이드 deadlock을 피하며, **delivery deadline 검사도 write
-  소유권 확보 후 평가**됩니다. SQLite에서 (진짜 병렬 + rollback 테스트로) 검증됐으며, SQL Server live 사용도 검증됐습니다.
-  다만 동시 activation 스트레스 테스트(row-lock + 일반 트랜잭션 환경에서 deadline 검사가 락 대기 중에도
-  유지되는지)는 **미실시**입니다. 인식된 transient-lock/concurrency 충돌은 bounded retry(jitter
+  소유권 확보 후 평가**됩니다. SQLite에서 겹치는 activation과 rollback을 테스트했습니다.
+  다른 provider는 일반 트랜잭션을 쓰며, 그 환경의 동시 activation(락 대기 중에도 deadline 검사가 유지되는지 포함)은
+  **자동 테스트로 확인하지 않았습니다**. 인식된 transient-lock/concurrency 충돌은 bounded retry(jitter
   포함), 지속적 충돌은 transient `EmailOtpConcurrencyException`으로 표면화됩니다(요청 재시도).
 - **단일 active 슬롯**은 `(Email, Purpose) WHERE [Status] = 0` **filtered unique index**로 보장됩니다.
   partial/filtered unique index를 지원하는 provider가 필요합니다 — SQLite·SQL Server는 작성한 그대로
