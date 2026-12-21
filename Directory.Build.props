@@ -9,6 +9,9 @@
     <!-- Ship XML docs in the packages; don't fail the build on members without a doc comment. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- Audit transitive packages too. The SDK default is "direct" for projects that do not target net10.0+,
+         which hides advisories in transitive dependencies of the test project. -->
+    <NuGetAuditMode>all</NuGetAuditMode>
   </PropertyGroup>
 
   <!-- Common package (src/) metadata. Test projects are excluded via IsPackable=false. -->
@@ -25,6 +28,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <!-- Source Link comes from the .NET SDK (8.0.100+); no package reference is needed. -->
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
   </PropertyGroup>
@@ -32,7 +36,6 @@
   <!-- Include README in the package (packable projects only). -->
   <ItemGroup Condition="'$(IsPackable)' != 'false'">
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" Visible="false" />
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="8.0.0" PrivateAssets="All" />
   </ItemGroup>
 
   <!-- Keep the shipped XML docs to the public surface only. The C# compiler emits doc entries for every
