@@ -4,6 +4,8 @@
 
 **Email magic code (one-time password) for passwordless login in ASP.NET Core.**
 
+[Documentation index](https://github.com/z0rimo/EmailOtp/blob/main/docs/INDEX.md)
+
 > ⚠️ This is **not** TOTP/HOTP (e.g. `Otp.NET`, Google Authenticator). There is no shared
 > secret and no time-window algorithm. Instead, the server **generates a short-lived code,
 > delivers it (email/SMS/your choice), and manages its full lifecycle** in your database —
@@ -195,10 +197,11 @@ independent codes per purpose — `"login"`, `"email-change"`, `"password-reset"
 
 ## Providers & storage notes
 
-- **Provider support:** the automated tests run the full suite, including parallel verification, against a real
-  **SQLite** database on net8.0. For **SQL Server** they only check the generated schema; no automated test runs
-  against a server yet. **All other providers are unsupported until tested** — they may work, but that is
-  unverified.
+- **Tested databases:** CI on the `main` branch runs integration tests on net8.0, net9.0 and net10.0 against
+  **SQL Server 2022** (with `READ_COMMITTED_SNAPSHOT` off and on), **PostgreSQL 17** (with the index filter shown
+  below) and **SQLite**. They cover one-time use, replacement by a newer code, the attempt limit, and parallel
+  requests and verifications. They test the code in this repository, not the packages already published on
+  nuget.org. **Other databases and versions are untested**: they may work, but that is unverified.
 - **Retrying execution strategies are not supported in 0.2.0.** With `EnableRetryOnFailure` (SQL Server, Azure SQL)
   or any other retrying strategy, `RequestAsync` throws `InvalidOperationException` *after* the mail was sent, and
   that code does not work. Don't wrap the `RequestAsync` call in `CreateExecutionStrategy().ExecuteAsync(...)`: each
@@ -214,15 +217,15 @@ independent codes per purpose — `"login"`, `"email-change"`, `"password-reset"
   slot with no code). On SQLite the transaction is **`BEGIN IMMEDIATE`**, which takes write ownership at BEGIN
   so two overlapping same-slot activations serialize there instead of hitting the shared→exclusive lock-upgrade
   deadlock — and the delivery-deadline check is evaluated after that write ownership is held. Tested on
-  SQLite (overlapping activations and rollback). Other providers use a normal transaction, and concurrent
-  activation on them, including whether the deadline check holds while waiting for a lock, is **not covered by
-  automated tests**. Recognized transient-lock / concurrency conflicts are
+  SQLite (overlapping activations and rollback). Other providers use a normal transaction. Parallel
+  requests for one address are tested on SQL Server and PostgreSQL; whether the deadline check holds while waiting
+  for a lock there is **not covered by automated tests**. Recognized transient-lock / concurrency conflicts are
   retried (bounded, with jitter); a persistent conflict surfaces as a transient `EmailOtpConcurrencyException`
   (retry the request).
 - **Single-active-slot** is enforced by a **filtered unique index** on `(Email, Purpose) WHERE [Status] = 0`.
   This requires a provider that supports partial/filtered unique indexes — SQLite and SQL Server emit it as
-  written. Other providers are not covered by CI. PostgreSQL supports partial indexes but quotes identifiers
-  differently, so pass a provider-appropriate filter:
+  written. PostgreSQL supports partial indexes but quotes identifiers differently, so pass a
+  provider-appropriate filter:
   ```csharp
   modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0"); // e.g. PostgreSQL
   ```
