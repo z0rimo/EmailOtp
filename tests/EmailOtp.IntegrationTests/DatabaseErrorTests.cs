@@ -3,6 +3,7 @@ using EmailOtp.IntegrationTests.Databases;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace EmailOtp.IntegrationTests;
 
@@ -57,6 +58,27 @@ public class SqlServerErrorTests
 
         Assert.InRange(fail.Count, 2, 20); // retried, but bounded
         Assert.Equal("0", await database.ScalarAsync("SELECT AttemptCount FROM EmailOtpChallenges"));
+    }
+
+    [Fact]
+    public async Task Deadlock_inside_a_caller_transaction_is_left_to_the_caller()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await using var setup = database.CreateApp();
+        await setup.RequestCodeAsync(Email);
+        var fail = new FailCommand("UPDATE", await DeadlockAsync(database), times: 1);
+        await using var context = database.CreateContext(o => o.AddInterceptors(fail));
+        await using var services = new ServiceCollection()
+            .AddSingleton(context)
+            .AddEmailOtp(o => o.Secret = "integration-test-secret-0123456789").UseEntityFramework<TestDbContext>().Services
+            .BuildServiceProvider();
+        await using var transaction = await context.Database.BeginTransactionAsync();
+
+        // The server has already rolled the caller's whole transaction back; going on would run outside it.
+        await Assert.ThrowsAnyAsync<Exception>(() => services.GetRequiredService<IEmailOtpStore>()
+            .VerifyAsync(Email, EmailOtpPurposes.Login, new byte[32], 5));
+
+        Assert.Equal(1, fail.Count);
     }
 
     [Fact]

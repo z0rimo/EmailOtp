@@ -20,7 +20,8 @@ namespace EmailOtp.EntityFramework;
 /// so two overlapping activations serialize there instead of hitting the shared→exclusive lock-upgrade
 /// deadlock. An unresolved conflict surfaces as <see cref="EmailOtpConcurrencyException"/> — never as a normal
 /// result. Only recognized unique-index / transient-lock / concurrency failures are retried (bounded, with
-/// jitter); other database errors propagate unchanged.
+/// jitter); other database errors propagate unchanged. They are recognized by the provider's error number or
+/// SQLSTATE, never by message text, which servers localize.
 /// </summary>
 internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
     where TContext : DbContext
@@ -134,13 +135,13 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                 return new EmailOtpActivationResult(pending.ExpiresAt);
             }
             catch (Exception ex) when (
-                ex is DbUpdateConcurrencyException || IsUniqueViolation(ex) || IsTransientLock(ex))
+                ex is DbUpdateConcurrencyException || IsUniqueViolation(ex) || IsDeadlock(ex) || IsSqliteBusy(ex))
             {
                 if (tx is not null)
                     await SafeRollbackAsync(tx, cancellationToken);
                 if (attempt >= MaxRetries - 1)
                     throw new EmailOtpConcurrencyException("Activation could not complete due to repeated conflicts.");
-                await Task.Delay(Random.Shared.Next(5, 30), cancellationToken); // jitter to break symmetric retries
+                await JitterAsync(cancellationToken);
             }
             finally
             {
@@ -161,52 +162,69 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
     {
         for (var retry = 0; retry < MaxRetries; retry++)
         {
-            var c = await Set.FirstOrDefaultAsync(
-                x => x.Email == email && x.Purpose == purpose && x.Status == EmailOtpChallengeStatus.Active,
-                cancellationToken);
-
-            if (c is null)
-                return new EmailOtpStoreVerificationResult(EmailOtpStoreVerificationOutcome.NotFound, 0);
-
-            // Read the clock here, immediately before the transition, on every retry — so a request that
-            // started before expiry cannot commit after it.
-            var now = _clock.GetUtcNow();
-            if (c.ExpiresAt <= now)
+            try
             {
-                c.Status = EmailOtpChallengeStatus.Expired;
-                c.UpdatedAt = now;
-                c.RowVersion = NewToken();
-                if (await TrySaveAsync(c, cancellationToken))
-                    return new EmailOtpStoreVerificationResult(EmailOtpStoreVerificationOutcome.Expired, c.AttemptCount);
-                continue;
+                if (await TryVerifyAsync(email, purpose, candidateHash, maxAttempts, cancellationToken) is { } result)
+                    return result;
+                // Conflict → reload and retry; never report an uncounted attempt as a normal result.
             }
-
-            if (CryptographicOperations.FixedTimeEquals(c.CodeHash, candidateHash))
+            catch (Exception ex) when (CanRetryDeadlock(ex))
             {
-                c.Status = EmailOtpChallengeStatus.Verified;
-                c.UpdatedAt = now;
-                c.RowVersion = NewToken();
-                if (await TrySaveAsync(c, cancellationToken))
-                    return new EmailOtpStoreVerificationResult(EmailOtpStoreVerificationOutcome.Success, c.AttemptCount);
-                continue;
+                DetachAll(); // the server rolled the attempt back, so nothing was counted: reload and count it once
+                await JitterAsync(cancellationToken);
             }
-
-            var newCount = c.AttemptCount + 1;
-            var locked = newCount >= maxAttempts;
-            c.AttemptCount = newCount;
-            c.UpdatedAt = now;
-            if (locked)
-                c.Status = EmailOtpChallengeStatus.Locked;
-            c.RowVersion = NewToken();
-            if (await TrySaveAsync(c, cancellationToken))
-                return new EmailOtpStoreVerificationResult(
-                    locked ? EmailOtpStoreVerificationOutcome.MaxAttemptsExceeded : EmailOtpStoreVerificationOutcome.CodeMismatch,
-                    newCount);
-            // Conflict → reload and retry; never report an uncounted attempt as a normal result.
         }
 
         throw new EmailOtpConcurrencyException(
             "Verification could not complete due to repeated concurrency conflicts. Please try again.");
+    }
+
+    /// <summary>One read-and-transition attempt; null on a concurrency conflict (nothing was written).</summary>
+    private async Task<EmailOtpStoreVerificationResult?> TryVerifyAsync(
+        string email, string purpose, byte[] candidateHash, int maxAttempts, CancellationToken cancellationToken)
+    {
+        var c = await Set.FirstOrDefaultAsync(
+            x => x.Email == email && x.Purpose == purpose && x.Status == EmailOtpChallengeStatus.Active,
+            cancellationToken);
+
+        if (c is null)
+            return new EmailOtpStoreVerificationResult(EmailOtpStoreVerificationOutcome.NotFound, 0);
+
+        // Read the clock here, immediately before the transition, on every retry — so a request that
+        // started before expiry cannot commit after it.
+        var now = _clock.GetUtcNow();
+        if (c.ExpiresAt <= now)
+        {
+            c.Status = EmailOtpChallengeStatus.Expired;
+            c.UpdatedAt = now;
+            c.RowVersion = NewToken();
+            if (await TrySaveAsync(c, cancellationToken))
+                return new EmailOtpStoreVerificationResult(EmailOtpStoreVerificationOutcome.Expired, c.AttemptCount);
+            return null;
+        }
+
+        if (CryptographicOperations.FixedTimeEquals(c.CodeHash, candidateHash))
+        {
+            c.Status = EmailOtpChallengeStatus.Verified;
+            c.UpdatedAt = now;
+            c.RowVersion = NewToken();
+            if (await TrySaveAsync(c, cancellationToken))
+                return new EmailOtpStoreVerificationResult(EmailOtpStoreVerificationOutcome.Success, c.AttemptCount);
+            return null;
+        }
+
+        var newCount = c.AttemptCount + 1;
+        var locked = newCount >= maxAttempts;
+        c.AttemptCount = newCount;
+        c.UpdatedAt = now;
+        if (locked)
+            c.Status = EmailOtpChallengeStatus.Locked;
+        c.RowVersion = NewToken();
+        if (await TrySaveAsync(c, cancellationToken))
+            return new EmailOtpStoreVerificationResult(
+                locked ? EmailOtpStoreVerificationOutcome.MaxAttemptsExceeded : EmailOtpStoreVerificationOutcome.CodeMismatch,
+                newCount);
+        return null;
     }
 
     public async Task InvalidateAsync(
@@ -214,20 +232,28 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
     {
         for (var retry = 0; retry < MaxRetries; retry++)
         {
-            var c = await Set.FirstOrDefaultAsync(x => x.Id == challengeId, cancellationToken);
-            if (c is null
-                || c.Status is not (EmailOtpChallengeStatus.Active or EmailOtpChallengeStatus.PendingDelivery))
+            try
             {
-                Detach(c); // idempotent: already terminal (or gone)
-                return;
-            }
+                var c = await Set.FirstOrDefaultAsync(x => x.Id == challengeId, cancellationToken);
+                if (c is null
+                    || c.Status is not (EmailOtpChallengeStatus.Active or EmailOtpChallengeStatus.PendingDelivery))
+                {
+                    Detach(c); // idempotent: already terminal (or gone)
+                    return;
+                }
 
-            c.Status = MapStatus(reason);
-            c.UpdatedAt = _clock.GetUtcNow();
-            c.RowVersion = NewToken();
-            if (await TrySaveAsync(c, cancellationToken))
-                return;
-            // Conflict → reload and retry until the transition lands or the row is confirmed non-active.
+                c.Status = MapStatus(reason);
+                c.UpdatedAt = _clock.GetUtcNow();
+                c.RowVersion = NewToken();
+                if (await TrySaveAsync(c, cancellationToken))
+                    return;
+                // Conflict → reload and retry until the transition lands or the row is confirmed non-active.
+            }
+            catch (Exception ex) when (CanRetryDeadlock(ex))
+            {
+                DetachAll();
+                await JitterAsync(cancellationToken);
+            }
         }
 
         throw new EmailOtpConcurrencyException(
@@ -297,31 +323,56 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
         }
     }
 
+    /// <summary>Breaks the symmetry between callers that keep colliding.</summary>
+    private static Task JitterAsync(CancellationToken cancellationToken)
+        => Task.Delay(Random.Shared.Next(5, 30), cancellationToken);
+
     /// <summary>
-    /// Recognizes a unique-index violation across the tested providers (walking the exception chain). Other
-    /// constraint/data errors are deliberately not matched so they propagate instead of being retried.
+    /// Whether a verify/invalidate step that lost a deadlock may simply run again. Not inside a caller's
+    /// transaction: the server rolled that back as a whole, so only the caller can restart it. Not after a
+    /// retrying execution strategy has already given up either.
     /// </summary>
+    private bool CanRetryDeadlock(Exception ex)
+        => ex is not RetryLimitExceededException
+           && IsDeadlock(ex)
+           && _db.Database.CurrentTransaction is null
+           && System.Transactions.Transaction.Current is null;
+
+    // Error classification. Other constraint/data errors are deliberately not matched, so they propagate instead
+    // of being retried. SQLSTATE is standard ADO.NET; SQL Server and SQLite do not set it, and their error numbers
+    // are read by reflection to avoid a hard dependency on either driver.
+
     private static bool IsUniqueViolation(Exception ex)
-        => ChainContains(ex,
-            "UNIQUE constraint failed",     // SQLite
-            "duplicate key",                // SQL Server
-            "violates unique constraint");  // PostgreSQL
+        => AnyDbException(ex, e => e.SqlState == "23505" // PostgreSQL unique_violation
+            || SqlServerNumber(e) is 2601 or 2627
+            || SqliteCode(e, "SqliteExtendedErrorCode") is 2067 or 1555); // SQLITE_CONSTRAINT_UNIQUE / _PRIMARYKEY
 
-    /// <summary>Recognizes a transient SQLite busy/locked condition (and SQL Server deadlock) — retryable.</summary>
-    private static bool IsTransientLock(Exception ex)
-        => ChainContains(ex,
-            "database is locked",           // SQLite (SQLITE_BUSY)
-            "database table is locked",     // SQLite (SQLITE_LOCKED)
-            "deadlock");                    // SQL Server (1205)
+    /// <summary>The server chose this work as a deadlock (or serialization) victim and rolled it back.</summary>
+    private static bool IsDeadlock(Exception ex)
+        => AnyDbException(ex, e => e.SqlState is "40P01" or "40001" // deadlock_detected / serialization_failure
+            || SqlServerNumber(e) is 1205);
 
-    private static bool ChainContains(Exception ex, params string[] needles)
+    private static bool IsSqliteBusy(Exception ex)
+        => AnyDbException(ex, e => SqliteCode(e, "SqliteErrorCode") is 5 or 6); // SQLITE_BUSY / SQLITE_LOCKED
+
+    /// <summary>Walks the chain: EF and reflection wrap the provider's exception, some strategies twice.</summary>
+    private static bool AnyDbException(Exception ex, Func<DbException, bool> predicate)
     {
         for (var e = ex; e is not null; e = e.InnerException)
-            foreach (var needle in needles)
-                if (e.Message.Contains(needle, StringComparison.OrdinalIgnoreCase))
-                    return true;
+            if (e is DbException db && predicate(db))
+                return true;
         return false;
     }
+
+    private static int? SqlServerNumber(DbException ex)
+        => ex.GetType().FullName is "Microsoft.Data.SqlClient.SqlException" or "System.Data.SqlClient.SqlException"
+            ? ex.GetType().GetProperty("Number")?.GetValue(ex) as int?
+            : null;
+
+    private static int? SqliteCode(DbException ex, string property)
+        => ex.GetType().FullName == "Microsoft.Data.Sqlite.SqliteException"
+            ? ex.GetType().GetProperty(property)?.GetValue(ex) as int?
+            : null;
 
     private static EmailOtpChallengeStatus MapStatus(EmailOtpStoreInvalidationReason reason) => reason switch
     {
