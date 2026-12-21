@@ -1,3 +1,4 @@
+using System.Data.Common;
 using EmailOtp;
 using EmailOtp.EntityFramework;
 using EmailOtp.Tests.Fakes;
@@ -7,13 +8,13 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace EmailOtp.Tests;
 
-/// <summary>Activation decides what to retry from SQLite's result codes, not from the message text.</summary>
-public class SqliteErrorTests : IDisposable
+/// <summary>The store decides what to retry from error codes of known drivers, not from the message text.</summary>
+public class DatabaseErrorClassificationTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private readonly SqliteConnection _conn = new("DataSource=:memory:");
 
-    public SqliteErrorTests()
+    public DatabaseErrorClassificationTests()
     {
         _conn.Open();
         using var ctx = NewContext();
@@ -48,6 +49,24 @@ public class SqliteErrorTests : IDisposable
     {
         var diskFull = new SqliteException("database is locked; deadlock; duplicate key", 13, 13); // SQLITE_FULL
         Assert.Same(diskFull, await ActivateWithFirstSaveFailingAsync(diskFull));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("HY000")]
+    public async Task Errors_from_an_unknown_driver_propagate(string? sqlState)
+    {
+        var unknown = new UnknownDriverException(sqlState);
+        Assert.Same(unknown, await ActivateWithFirstSaveFailingAsync(unknown));
+    }
+
+    /// <summary>Same member names and numbers as the known drivers, but not one of them.</summary>
+    private sealed class UnknownDriverException(string? sqlState) : DbException("deadlock; duplicate key; database is locked")
+    {
+        public int Number => 1205;
+        public int SqliteErrorCode => 5;
+        public int SqliteExtendedErrorCode => 2067;
+        public override string? SqlState => sqlState;
     }
 
     private sealed class FailFirstSave(Exception error) : SaveChangesInterceptor
