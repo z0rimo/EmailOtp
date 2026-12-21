@@ -1,11 +1,14 @@
 using EmailOtp.IntegrationTests.Databases;
 using Microsoft.EntityFrameworkCore;
+using Xunit.Abstractions;
 
 namespace EmailOtp.IntegrationTests;
 
 /// <summary>The guarantees every supported database must keep, through the public API.</summary>
-public abstract class InvariantTests : IAsyncLifetime
+public abstract class InvariantTests(ITestOutputHelper output) : IAsyncLifetime
 {
+    private readonly ITestOutputHelper _output = output;
+
     private const string Email = "user@example.com";
 
     private TestDatabase _database = null!;
@@ -66,43 +69,96 @@ public abstract class InvariantTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Parallel_wrong_codes_never_exceed_the_attempt_limit()
+    {
+        const int max = 5;
+        await using var app = _database.CreateApp(o => o.MaxAttempts = max);
+        var code = await app.RequestCodeAsync(Email);
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 24)
+            .Select(_ => Task.Run(() => OrConflict(() => app.VerifyAsync(Email, "wrong")))));
+
+        // A conflict is a documented outcome: that attempt was not evaluated.
+        var evaluated = results.Count(r => r?.FailureReason
+            is EmailOtpFailureReason.CodeMismatch or EmailOtpFailureReason.MaxAttemptsExceeded);
+        var stored = int.Parse((await _database.ScalarAsync($"SELECT MAX(\"AttemptCount\") FROM {Table()}"))!);
+        Assert.InRange(evaluated, 1, max);
+        Assert.Equal(evaluated, stored);
+        Assert.DoesNotContain(results, r => r is { Succeeded: true });
+        // Use up whatever the conflicts left, then the correct code must be refused.
+        for (var i = stored; i < max; i++)
+            await app.VerifyAsync(Email, "wrong");
+        Assert.False((await app.VerifyAsync(Email, code)).Succeeded);
+    }
+
+    [Fact]
+    public async Task Parallel_requests_leave_exactly_one_active_code()
+    {
+        const int requests = 8;
+        await using var app = _database.CreateApp();
+
+        var results = await Task.WhenAll(Enumerable.Range(0, requests)
+            .Select(_ => Task.Run(() => OrConflict(() => app.RequestCodeAsync(Email)))));
+
+        // Conflicts are allowed and counted apart from successes; any other exception fails the test.
+        var succeeded = results.Count(r => r is not null);
+        var conflicts = results.Count(r => r is null);
+        _output.WriteLine($"succeeded={succeeded} conflicts={conflicts}");
+        Assert.InRange(succeeded, 1, requests);
+        Assert.Equal("1", await _database.ScalarAsync($"SELECT COUNT(*) FROM {Table()} WHERE \"Status\" = 0"));
+        // Each successful request activated its row; only the last one is still active.
+        Assert.Equal($"{succeeded - 1}", await _database.ScalarAsync($"SELECT COUNT(*) FROM {Table()} WHERE \"Status\" = 2"));
+    }
+
+    [Fact]
     public async Task Database_refuses_a_second_active_code_for_the_same_slot()
     {
         await using var app = _database.CreateApp();
         await app.RequestCodeAsync(Email);
         await app.RequestCodeAsync(Email); // leaves one superseded and one active row
 
-        await using var context = _database.CreateContext();
-        var table = context.Model.GetEntityTypes().Single();
-        var rows = $"\"{table.GetTableName()}\"";
+        var rows = Table();
         Assert.Equal("2", await _database.ScalarAsync($"SELECT COUNT(*) FROM {rows}"));
         Assert.Equal("1", await _database.ScalarAsync($"SELECT COUNT(*) FROM {rows} WHERE \"Status\" = 0"));
         await Assert.ThrowsAnyAsync<System.Data.Common.DbException>(
             () => _database.ScalarAsync($"UPDATE {rows} SET \"Status\" = 0"));
     }
+
+    private string Table()
+    {
+        using var context = _database.CreateContext();
+        return $"\"{context.Model.GetEntityTypes().Single().GetTableName()}\"";
+    }
+
+    /// <summary>Null when the library reports a concurrency conflict.</summary>
+    private static async Task<T?> OrConflict<T>(Func<Task<T>> action) where T : class
+    {
+        try { return await action(); }
+        catch (EmailOtpConcurrencyException) { return null; }
+    }
 }
 
 [Trait("Database", "SQLite")]
-public sealed class SqliteInvariantTests : InvariantTests
+public sealed class SqliteInvariantTests(ITestOutputHelper output) : InvariantTests(output)
 {
     protected override async Task<TestDatabase> CreateDatabaseAsync() => await SqliteDatabase.CreateAsync();
 }
 
 [Trait("Database", "SqlServer")]
-public sealed class SqlServerInvariantTests : InvariantTests
+public sealed class SqlServerInvariantTests(ITestOutputHelper output) : InvariantTests(output)
 {
     protected override async Task<TestDatabase> CreateDatabaseAsync() => await SqlServerDatabase.CreateAsync();
 }
 
 [Trait("Database", "SqlServer")]
-public sealed class SqlServerSnapshotInvariantTests : InvariantTests
+public sealed class SqlServerSnapshotInvariantTests(ITestOutputHelper output) : InvariantTests(output)
 {
     protected override async Task<TestDatabase> CreateDatabaseAsync()
         => await SqlServerDatabase.CreateAsync(new SqlServerSettings(ReadCommittedSnapshot: true));
 }
 
 [Trait("Database", "PostgreSQL")]
-public sealed class PostgreSqlInvariantTests : InvariantTests
+public sealed class PostgreSqlInvariantTests(ITestOutputHelper output) : InvariantTests(output)
 {
     protected override async Task<TestDatabase> CreateDatabaseAsync() => await PostgreSqlDatabase.CreateAsync();
 }
