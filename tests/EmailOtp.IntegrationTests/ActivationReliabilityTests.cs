@@ -145,6 +145,25 @@ public abstract class ActivationReliabilityTests
         Assert.Equal("3", await database.ScalarAsync("""SELECT "Status" FROM "EmailOtpChallenges" """)); // Expired
     }
 
+    [Fact]
+    public async Task Code_revoked_after_a_rolled_back_commit_is_not_reported_as_activated()
+    {
+        await using var database = await CreateDatabaseAsync();
+        await using var setup = database.CreateApp();
+        var old = await setup.RequestCodeAsync(Email);
+        var fault = new FailCommits(committed: false, times: 1)
+        {
+            // What a concurrent InvalidateAsync does to a pending challenge (6), once the locks are gone.
+            AfterRollback = () => database.ScalarAsync("""UPDATE "EmailOtpChallenges" SET "Status" = 7 WHERE "Status" = 6"""),
+        };
+        await using var app = CreateApp(database, Strategy.Default, fault);
+
+        await Assert.ThrowsAsync<EmailOtpConcurrencyException>(() => app.RequestCodeAsync(Email));
+
+        Assert.False((await app.VerifyAsync(Email, app.Outbox.LastCode(Email))).Succeeded);
+        Assert.True((await setup.VerifyAsync(Email, old)).Succeeded); // never replaced
+    }
+
     protected EmailOtpApp CreateApp(TestDatabase database, Strategy strategy, params IInterceptor[] interceptors)
         => database.CreateApp(configure: o =>
         {
@@ -175,6 +194,12 @@ public abstract class ActivationReliabilityTests
         public int Commits { get; private set; }
 
         public Func<Task>? BeforeFailing { get; init; }
+
+        public Func<Task>? AfterRollback { get; init; }
+
+        public override Task TransactionRolledBackAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+            => Commits == 1 && AfterRollback is not null ? AfterRollback() : Task.CompletedTask;
 
         public override ValueTask<InterceptionResult> TransactionCommittingAsync(
             DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,

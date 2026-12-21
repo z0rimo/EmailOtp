@@ -72,17 +72,17 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
         // The mail is already out, so everything that can be repeated safely is repeated here rather than by the
         // caller. A retrying execution strategy only accepts a transaction it can replay as a whole; inside a
         // strategy the caller is already running, this one steps aside and runs the delegate once.
-        var commitSent = new StrongBox<bool>();
+        var pendingExpiry = new StrongBox<DateTimeOffset?>();
         return await _db.Database.CreateExecutionStrategy().ExecuteAsync(
-            ct => ActivateCoreAsync(challengeId, lifetime, commitSent, ct), cancellationToken);
+            ct => ActivateCoreAsync(challengeId, lifetime, pendingExpiry, ct), cancellationToken);
     }
 
     /// <summary>
-    /// The replayable part of activation. <paramref name="commitSent"/> records, across replays, that a promotion
-    /// of this challenge may have been committed.
+    /// The replayable part of activation. <paramref name="pendingExpiry"/> keeps, across replays, the expiry the
+    /// row had while pending. Only a promotion changes it, so a different value proves that one was committed.
     /// </summary>
     private async Task<EmailOtpActivationResult> ActivateCoreAsync(
-        Guid challengeId, TimeSpan lifetime, StrongBox<bool> commitSent, CancellationToken cancellationToken)
+        Guid challengeId, TimeSpan lifetime, StrongBox<DateTimeOffset?> pendingExpiry, CancellationToken cancellationToken)
     {
         // Atomic supersede-and-promote inside one transaction (rollback restores the old active if anything
         // fails, so a failed replacement never leaves the slot with no active code). On SQLite the transaction
@@ -108,12 +108,15 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                 if (pending is null || pending.Status != EmailOtpChallengeStatus.PendingDelivery)
                 {
                     await tx.RollbackAsync(cancellationToken);
-                    // Already activated — idempotent. If our own commit went out, any other status means the code
-                    // was activated and has since been used, locked, replaced or expired.
-                    if (pending is not null && (pending.Status == EmailOtpChallengeStatus.Active || commitSent.Value))
+                    // Already activated — idempotent. That includes a code whose commit response was lost and that
+                    // has since been used, locked or replaced; a row that ended while pending keeps its expiry.
+                    if (pending is not null && (pending.Status == EmailOtpChallengeStatus.Active
+                            || (pendingExpiry.Value is { } before && pending.ExpiresAt != before)))
                         return new EmailOtpActivationResult(pending.ExpiresAt);
                     throw new EmailOtpConcurrencyException("Challenge could not be activated (no longer pending).");
                 }
+
+                pendingExpiry.Value = pending.ExpiresAt;
 
                 // On SQLite (BEGIN IMMEDIATE) we hold write ownership, so this clock read and the commit below
                 // happen with no further lock waiting — the delivery deadline is evaluated effectively at write
@@ -128,7 +131,6 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                     pending.UpdatedAt = now;
                     pending.RowVersion = NewToken();
                     await _db.SaveChangesAsync(cancellationToken);
-                    commitSent.Value = false; // the row was still pending, so an earlier commit did not land
                     await tx.CommitAsync(cancellationToken);
                     throw new EmailOtpConcurrencyException(
                         "Challenge could not be activated: its pending-delivery deadline has passed. Request a new code.");
@@ -154,7 +156,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                 pending.RowVersion = NewToken();
                 await _db.SaveChangesAsync(cancellationToken);
 
-                committing = commitSent.Value = true;
+                committing = true;
                 await tx.CommitAsync(cancellationToken);
                 return new EmailOtpActivationResult(pending.ExpiresAt);
             }
@@ -316,7 +318,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
             var beginImmediate = conn.GetType().GetMethod("BeginTransaction", new[] { typeof(IsolationLevel), typeof(bool) })
                 ?? throw new InvalidOperationException("SqliteConnection.BeginTransaction(IsolationLevel, bool) not found.");
             // Reflection avoids a hard Microsoft.Data.Sqlite dependency; a busy/locked SqliteException surfaces
-            // wrapped in TargetInvocationException, which IsTransientLock recognizes by walking the chain.
+            // wrapped in TargetInvocationException, which IsSqliteBusy recognizes by walking the chain.
             sqliteTx = (DbTransaction)beginImmediate.Invoke(conn, new object[] { IsolationLevel.Serializable, false })!;
             var tx = await _db.Database.UseTransactionAsync(sqliteTx, cancellationToken)
                      ?? throw new InvalidOperationException("Failed to adopt the SQLite immediate transaction.");
