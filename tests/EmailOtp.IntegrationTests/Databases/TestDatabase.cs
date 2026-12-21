@@ -103,12 +103,20 @@ public sealed class EmailOtpApp : IAsyncDisposable
         return await scope.ServiceProvider.GetRequiredService<IEmailOtpService>().VerifyAsync(email, code);
     }
 
+    public async Task<int> PurgeExpiredAsync(DateTimeOffset now)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IEmailOtpStore>().PurgeExpiredAsync(now);
+    }
+
     public ValueTask DisposeAsync() => _services.DisposeAsync();
 
     private sealed class OutboxSender(Outbox outbox) : IEmailOtpSender
     {
         public Task SendAsync(string email, string code, string purpose, CancellationToken cancellationToken = default)
         {
+            if (outbox.FailDelivery)
+                throw new IOException("simulated delivery failure");
             outbox.Add(email, code);
             return Task.CompletedTask;
         }
@@ -122,6 +130,9 @@ public sealed class Outbox
     internal void Add(string email, string code) => _sent.Enqueue((email, code));
 
     public int Count => _sent.Count;
+
+    /// <summary>Makes every send throw.</summary>
+    public bool FailDelivery { get; set; }
 
     public string LastCode(string email) => _sent.Last(m => m.Email == email).Code;
 }

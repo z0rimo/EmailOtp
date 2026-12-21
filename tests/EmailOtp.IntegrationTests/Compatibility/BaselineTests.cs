@@ -1,0 +1,144 @@
+using System.Data.Common;
+using System.Runtime.CompilerServices;
+using System.Text;
+using EmailOtp.EntityFramework;
+using EmailOtp.IntegrationTests.Databases;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+
+namespace EmailOtp.IntegrationTests.Compatibility;
+
+/// <summary>
+/// Compares the EF model, the schema and the SQL commands with files recorded from the published 0.2.0 package.
+/// <list type="bullet">
+///   <item>schema-*: a difference means existing applications need a migration. Do not re-record to make it pass.</item>
+///   <item>commands-*: may change with the store. Re-record from the current source and review the diff.</item>
+/// </list>
+/// To record, run these tests with EMAILOTP_RECORD_BASELINE=1; the original files came from a build with
+/// -p:TestPublishedVersion=0.2.0.
+/// </summary>
+internal static class Baseline
+{
+    private const string Folder = "Baseline-0.2.0";
+
+    public static void Check(string name, string actual, [CallerFilePath] string source = "")
+    {
+        actual = actual.ReplaceLineEndings("\n").TrimEnd() + "\n";
+        if (Environment.GetEnvironmentVariable("EMAILOTP_RECORD_BASELINE") == "1")
+        {
+            var folder = Path.Combine(Path.GetDirectoryName(source)!, Folder);
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, name), actual);
+            return;
+        }
+        var expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Compatibility", Folder, name));
+        Assert.Equal(expected.ReplaceLineEndings("\n"), actual);
+    }
+}
+
+/// <summary>Built from the model alone; no server is needed.</summary>
+public class SchemaBaselineTests
+{
+    [Theory]
+    [InlineData("sqlite")]
+    [InlineData("sqlserver")]
+    [InlineData("postgresql")]
+    public void Model_and_schema_match_0_2_0(string provider)
+    {
+        var builder = new DbContextOptionsBuilder<TestDbContext>();
+        _ = provider switch
+        {
+            "sqlite" => builder.UseSqlite("Data Source=unused"),
+            "sqlserver" => builder.UseSqlServer("Server=unused"),
+            _ => builder.UseNpgsql("Host=unused"),
+        };
+        using var context = new TestDbContext(builder.Options, provider == "postgresql" ? "\"Status\" = 0" : null);
+        var model = context.GetService<IDesignTimeModel>().Model;
+
+        var text = new StringBuilder();
+        foreach (var entity in model.GetEntityTypes())
+        {
+            // The entity name is stored in every application's migration snapshot.
+            text.AppendLine($"entity {entity.Name}");
+            foreach (var p in entity.GetProperties().OrderBy(p => p.Name, StringComparer.Ordinal))
+                text.AppendLine(
+                    $"  {p.Name}: {p.ClrType.Name} -> {p.GetColumnName()} {p.GetColumnType()}, nullable={p.IsNullable}, " +
+                    $"max={p.GetMaxLength()}, token={p.IsConcurrencyToken}, generated={p.ValueGenerated}, collation={p.GetCollation()}");
+        }
+        text.AppendLine().Append(context.Database.GenerateCreateScript());
+        Baseline.Check($"schema-{provider}.txt", text.ToString());
+    }
+}
+
+public abstract class CommandBaselineTests(string provider)
+{
+    protected abstract Task<TestDatabase> CreateDatabaseAsync();
+
+    [Fact]
+    public async Task Commands_match_0_2_0()
+    {
+        await using var database = await CreateDatabaseAsync();
+        var recorder = new Recorder();
+        await using var app = database.CreateApp(o => o.CodeLength = 12, b => b.AddInterceptors(recorder));
+
+        recorder.Step("first request");
+        await app.RequestCodeAsync("user@example.com");
+        recorder.Step("replacing request");
+        var code = await app.RequestCodeAsync("user@example.com");
+        recorder.Step("request with failed delivery");
+        app.Outbox.FailDelivery = true;
+        await Assert.ThrowsAsync<IOException>(() => app.RequestCodeAsync("user@example.com"));
+        recorder.Step("wrong code");
+        await app.VerifyAsync("user@example.com", "wrong");
+        recorder.Step("correct code");
+        Assert.True((await app.VerifyAsync("user@example.com", code)).Succeeded);
+        recorder.Step("purge");
+        Assert.Equal(3, await app.PurgeExpiredAsync(DateTimeOffset.UtcNow.AddDays(1)));
+
+        // EF Core writes slightly different SQL in each major version.
+        Baseline.Check($"commands-{provider}-ef{typeof(DbContext).Assembly.GetName().Version!.Major}.txt", recorder.ToString());
+    }
+
+    private sealed class Recorder : DbCommandInterceptor
+    {
+        private readonly StringBuilder _log = new();
+
+        public void Step(string name) => _log.AppendLine($"## {name}");
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            _log.AppendLine(command.CommandText.Trim()).AppendLine();
+            return new(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            _log.AppendLine(command.CommandText.Trim()).AppendLine();
+            return new(result);
+        }
+
+        public override string ToString() => _log.ToString();
+    }
+}
+
+[Trait("Database", "SQLite")]
+public sealed class SqliteCommandBaselineTests() : CommandBaselineTests("sqlite")
+{
+    protected override async Task<TestDatabase> CreateDatabaseAsync() => await SqliteDatabase.CreateAsync();
+}
+
+[Trait("Database", "SqlServer")]
+public sealed class SqlServerCommandBaselineTests() : CommandBaselineTests("sqlserver")
+{
+    protected override async Task<TestDatabase> CreateDatabaseAsync() => await SqlServerDatabase.CreateAsync();
+}
+
+[Trait("Database", "PostgreSQL")]
+public sealed class PostgreSqlCommandBaselineTests() : CommandBaselineTests("postgresql")
+{
+    protected override async Task<TestDatabase> CreateDatabaseAsync() => await PostgreSqlDatabase.CreateAsync();
+}

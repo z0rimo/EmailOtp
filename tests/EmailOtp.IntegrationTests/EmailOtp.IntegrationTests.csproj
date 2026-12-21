@@ -11,8 +11,16 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="$(NpgsqlEfVersion)" />
   </ItemGroup>
 
-  <!-- Public API only: these tests use the library the way an application does. -->
+  <!-- Public API only: these tests use the library the way an application does.
+       -p:TestPublishedVersion=0.2.0 runs the same tests against a package from nuget.org. -->
+  <ItemGroup Condition="'$(TestPublishedVersion)' != ''">
+    <PackageReference Include="Zolab.EmailOtp" Version="[$(TestPublishedVersion)]" />
+    <PackageReference Include="Zolab.EmailOtp.EntityFramework" Version="[$(TestPublishedVersion)]" />
+  </ItemGroup>
   <ItemGroup>
+    <None Update="Compatibility/Baseline-*/*.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TestPublishedVersion)' == ''">
     <ProjectReference Include="..\..\src\EmailOtp.EntityFramework\EmailOtp.EntityFramework.csproj" />
   </ItemGroup>
 
