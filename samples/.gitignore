@@ -1,0 +1,4 @@
+# Created when a sample runs
+*.db
+*.db-shm
+*.db-wal
