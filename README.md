@@ -54,8 +54,8 @@ the single-active invariant under concurrent requests.
 ## Install
 
 ```bash
-dotnet add package EmailOtp                 # storage-agnostic core
-dotnet add package EmailOtp.EntityFramework # EF Core storage adapter
+dotnet add package Zolab.EmailOtp                 # storage-agnostic core
+dotnet add package Zolab.EmailOtp.EntityFramework # EF Core storage adapter
 ```
 
 Target framework: **net8.0+**.
