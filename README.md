@@ -11,7 +11,9 @@
 
 ## Why
 
-ASP.NET Core has no first-class "email a login code" primitive. Rolling your own usually
+ASP.NET Core Identity can email a short code through its email token provider, but that code is computed
+from the clock and the user's security stamp: nothing records that it was issued or used, and it needs an
+Identity user. If you already use Identity and that is enough, use it. Rolling your own stored code usually
 misses the parts that matter: **atomic single-use consumption**, **brute-force attempt caps
 under concurrency**, and **safe hashing of a tiny code space**. EmailOtp packages exactly
 that, and nothing else — it does **not** create users or issue tokens. Verifying a code only
@@ -58,72 +60,119 @@ dotnet add package Zolab.EmailOtp                 # storage-agnostic core
 dotnet add package Zolab.EmailOtp.EntityFramework # EF Core storage adapter
 ```
 
-Target framework: **net8.0+**.
+The package IDs start with `Zolab.`, but the namespaces do not:
+
+| Package ID                       | Namespace                  |
+|----------------------------------|----------------------------|
+| `Zolab.EmailOtp`                 | `EmailOtp`                 |
+| `Zolab.EmailOtp.EntityFramework` | `EmailOtp.EntityFramework` |
+
+Target frameworks: **net8.0, net9.0, net10.0**.
+
+You also need an EF Core database provider. Use the major version that matches your target framework; without
+`--version`, NuGet picks the newest one, which may not support it:
+
+```bash
+dotnet add package Microsoft.EntityFrameworkCore.Sqlite --version "10.*" # net10.0; "9.*" for net9.0, "8.*" for net8.0
+```
 
 ## Quickstart (ASP.NET Core + EF Core)
 
-**1. Map the entity on your DbContext:**
+These three files are a complete app. Start from `dotnet new web -f net10.0` and the packages above.
+
+**1. `AppDbContext.cs` — map the entity on your DbContext:**
 
 ```csharp
 using EmailOtp.EntityFramework;
+using Microsoft.EntityFrameworkCore;
 
-public class AppDbContext : DbContext
+public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     protected override void OnModelCreating(ModelBuilder modelBuilder)
         => modelBuilder.AddEmailOtp();   // adds the EmailOtpChallenges table
 }
 ```
 
-**2. Implement delivery (`IEmailOtpSender`):**
+**2. `SmtpOtpSender.cs` — implement delivery:**
 
 ```csharp
+using EmailOtp;
+
 public sealed class SmtpOtpSender : IEmailOtpSender
 {
-    public Task SendAsync(string email, string code, string purpose, CancellationToken ct = default)
+    public Task SendAsync(string email, string code, string purpose, CancellationToken cancellationToken = default)
     {
-        // send `code` to `email` however you like
+        // send `code` to `email` however you like; don't log it
         return Task.CompletedTask;
     }
 }
 ```
 
-**3. Register (pepper comes from an env var / secret store, never the DB):**
+**3. `Program.cs` — register and use it:**
 
 ```csharp
-builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlServer(connectionString));
+using EmailOtp;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlite("Data Source=app.db"));
 
 builder.Services
     .AddEmailOtp(o => o.Secret = builder.Configuration["EMAILOTP_PEPPER"]!)
     .UseEntityFramework<AppDbContext>()
     .AddSender<SmtpOtpSender>();
-```
 
-**4. Use it in an endpoint:**
+var app = builder.Build();
 
-```csharp
-app.MapPost("/auth/request-code", async (string email, IEmailOtpService otp) =>
+using (var scope = app.Services.CreateScope())
+    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();   // development only; use a migration in production
+
+app.MapPost("/auth/request-code", async (RequestCode body, IEmailOtpService otp, CancellationToken ct) =>
 {
-    await otp.RequestAsync(email);
+    await otp.RequestAsync(body.Email, cancellationToken: ct);
     return Results.Ok();   // don't reveal whether the address exists
 });
 
-app.MapPost("/auth/verify-code", async (string email, string code, IEmailOtpService otp) =>
+app.MapPost("/auth/verify-code", async (VerifyCode body, IEmailOtpService otp, CancellationToken ct) =>
 {
-    var result = await otp.VerifyAsync(email, code);
+    var result = await otp.VerifyAsync(body.Email, body.Code, cancellationToken: ct);
     if (!result.Succeeded)
         return Results.BadRequest("Invalid or expired code.");   // keep it generic
-
-    // result.FailureReason / RemainingAttempts are available for logging/metrics,
-    // but don't echo them to the caller.
 
     // ↓ your application's job — EmailOtp stops here
     // var user = await users.GetOrCreateAsync(result.Email);
     // var jwt  = tokens.Issue(user);
     return Results.Ok();
 });
+
+app.Run();
+
+// In the JSON body, not the query string: URLs end up in access logs.
+public sealed record RequestCode(string Email);
+public sealed record VerifyCode(string Email, string Code);
 ```
 
-Don't forget to create the `EmailOtpChallenges` table (an EF migration, or `EnsureCreated` in dev).
+**4. Run it with a pepper of at least 16 bytes** (from an env var or secret store, never the DB):
+
+```bash
+EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
+```
+
+Keep the same value across restarts and instances; codes issued under another pepper don't verify.
+
+### Exceptions to handle
+
+`VerifyAsync` reports a wrong, expired or used code in its result. These cases throw instead:
+
+| Exception | From | When |
+|-----------|------|------|
+| `ArgumentException` | both | The email or purpose is empty, too long, or the email has no `@`. |
+| `EmailOtpConcurrencyException` | both | A conflict persisted after the built-in retries, or delivery finished after the code's deadline. |
+| Whatever your sender throws | `RequestAsync` | Delivery failed. The new code is not activated. |
+
+If you look up an account before calling `RequestAsync`, handle these so that the response stays the same whether
+or not the account exists.
 
 ## Configuration (`EmailOtpOptions`)
 
@@ -134,8 +183,8 @@ Don't forget to create the `EmailOtpChallenges` table (an EF migration, or `Ensu
 | `Expiry`                          | `10 min`     | Code lifetime. |
 | `MaxAttempts`                     | `5`          | Wrong guesses before the challenge is locked. |
 | `NormalizeEmailToLowerInvariant`  | `true`       | Lower-case the email during normalization. |
-| `MaxEmailLength`                  | `320`        | Rejects longer emails. |
-| `MaxPurposeLength`                | `64`         | Rejects longer purposes. |
+| `MaxEmailLength`                  | `320`        | Rejects longer emails. 3–320. |
+| `MaxPurposeLength`                | `64`         | Rejects longer purposes. 1–64. |
 
 Invalid configuration (e.g. a missing/short pepper) fails fast at startup via `ValidateOnStart`.
 
@@ -146,18 +195,28 @@ independent codes per purpose — `"login"`, `"email-change"`, `"password-reset"
 
 ## Providers & storage notes
 
-- **Provider support:** SQLite is **integration-tested** (full suite, real DB, including concurrent
-  stress tests). SQL Server is **live-tested** (request/verify flow verified against a real SQL Server;
-  concurrent stress tests not yet run). **All other providers are unsupported until tested** — they may
-  work, but that is unverified.
+- **Provider support:** the automated tests run the full suite, including parallel verification, against a real
+  **SQLite** database on net8.0. For **SQL Server** they only check the generated schema; no automated test runs
+  against a server yet. **All other providers are unsupported until tested** — they may work, but that is
+  unverified.
+- **Retrying execution strategies are not supported in 0.2.0.** With `EnableRetryOnFailure` (SQL Server, Azure SQL)
+  or any other retrying strategy, `RequestAsync` throws `InvalidOperationException` *after* the mail was sent, and
+  that code does not work. Don't wrap the `RequestAsync` call in `CreateExecutionStrategy().ExecuteAsync(...)`: each
+  retry sends another mail. Give EmailOtp its own context without the retrying strategy instead:
+  ```csharp
+  builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlServer(cs, sql => sql.EnableRetryOnFailure()));
+  builder.Services.AddDbContext<OtpDbContext>(o => o.UseSqlServer(cs));   // calls modelBuilder.AddEmailOtp()
+  // ...
+      .UseEntityFramework<OtpDbContext>()
+  ```
 - **Concurrent issuance:** activation supersedes the old code and promotes the new one **atomically in one
   transaction** (a rollback restores the old active if anything fails, so a failed replacement never leaves the
   slot with no code). On SQLite the transaction is **`BEGIN IMMEDIATE`**, which takes write ownership at BEGIN
   so two overlapping same-slot activations serialize there instead of hitting the shared→exclusive lock-upgrade
-  deadlock — and the delivery-deadline check is evaluated after that write ownership is held. Verified on
-  SQLite (genuinely parallel + rollback tests). SQL Server live use is verified; concurrent activation
-  stress tests (whether the deadline check holds under lock waiting with row locks + normal transaction)
-  are **not yet run**. Recognized transient-lock / concurrency conflicts are
+  deadlock — and the delivery-deadline check is evaluated after that write ownership is held. Tested on
+  SQLite (overlapping activations and rollback). Other providers use a normal transaction, and concurrent
+  activation on them, including whether the deadline check holds while waiting for a lock, is **not covered by
+  automated tests**. Recognized transient-lock / concurrency conflicts are
   retried (bounded, with jitter); a persistent conflict surfaces as a transient `EmailOtpConcurrencyException`
   (retry the request).
 - **Single-active-slot** is enforced by a **filtered unique index** on `(Email, Purpose) WHERE [Status] = 0`.
