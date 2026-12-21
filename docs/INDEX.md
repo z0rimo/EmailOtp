@@ -1,0 +1,60 @@
+# Documentation
+
+EmailOtp issues, stores and verifies one-time codes sent by email, for ASP.NET Core and EF Core. New here? Read [Why](../README.md#why) to see whether it fits, then follow the [Quickstart](../README.md#quickstart-aspnet-core--ef-core).
+
+The README is also available in [Korean](../README.ko.md).
+
+## Use the library
+
+| Topic | Where |
+|---|---|
+| Getting started | [Quickstart](../README.md#quickstart-aspnet-core--ef-core): a complete app in three files |
+| Installation | [Install](../README.md#install): package IDs, their namespaces, and the EF Core provider |
+| Supported frameworks | .NET 8, 9 and 10. See [Install](../README.md#install) |
+| Configuration | [`EmailOtpOptions`](../README.md#configuration-emailotpoptions): defaults and allowed ranges |
+| Core features | [Model](../README.md#model): the life of a code. [Purpose](../README.md#purpose-multi-use): separate codes for each flow |
+| Entity Framework integration | [Quickstart](../README.md#quickstart-aspnet-core--ef-core) for the mapping, [Providers & storage notes](../README.md#providers--storage-notes) for indexes, concurrency and cleanup |
+| Usage examples | [Samples](../samples/README.md): a minimal API with SQLite and rate limits |
+| Extending | [Extensibility](../README.md#extensibility): replace the store, sender, hasher, code generator or normalizer |
+
+## API reference
+
+The packages include XML documentation, so your editor shows it. In the source, start with:
+
+- [`IEmailOtpService`](../src/EmailOtp.Core/IEmailOtpService.cs): request and verify a code
+- [`EmailOtpOptions`](../src/EmailOtp.Core/EmailOtpOptions.cs): options and the built-in purpose
+- [Result types](../src/EmailOtp.Core/EmailOtpResults.cs): what the two calls return
+- [Extension interfaces](../src/EmailOtp.Core/Abstractions): the parts you can replace
+- [`AddEmailOtp` for `ModelBuilder`](../src/EmailOtp.EntityFramework/ModelBuilderExtensions.cs): table name and index filter
+
+## Database compatibility
+
+CI runs the [integration tests](../tests/EmailOtp.IntegrationTests) on .NET 8, 9 and 10 against these databases:
+
+| Database | Tested version |
+|---|---|
+| SQL Server | 2022, with `READ_COMMITTED_SNAPSHOT` off and on |
+| PostgreSQL | 17, with a [PostgreSQL index filter](../README.md#providers--storage-notes) |
+| SQLite | The version bundled with the test project |
+
+Other databases and versions are not tested. Retrying execution strategies such as `EnableRetryOnFailure` need a [separate context](../README.md#providers--storage-notes).
+
+## Security
+
+- [Security model](../README.md#security): how codes are stored and limited, and what your application must do, such as rate limiting
+- [Security policy](../SECURITY.md): how to report a vulnerability, and which versions get fixes
+
+## Troubleshooting
+
+- [Exceptions to handle](../README.md#exceptions-to-handle): what `RequestAsync` and `VerifyAsync` throw, and when
+- [Providers & storage notes](../README.md#providers--storage-notes): retrying strategies, conflicts between concurrent requests, and index support
+
+## Testing
+
+- [Unit tests](../tests/EmailOtp.Tests) need no database server: `dotnet test tests/EmailOtp.Tests`
+- [Integration tests](../tests/EmailOtp.IntegrationTests) need SQL Server and PostgreSQL. Without servers, run only the SQLite part: `dotnet test tests/EmailOtp.IntegrationTests --filter "Database=SQLite"`
+- The [CI workflow](../.github/workflows/ci.yml) shows the server versions and the environment variables with the connection strings
+
+## Release history
+
+[GitHub Releases](https://github.com/z0rimo/EmailOtp/releases)
