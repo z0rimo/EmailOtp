@@ -242,7 +242,7 @@ public sealed class ThrowTransientOnSaveInterceptor : SaveChangesInterceptor
 {
     public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
         DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        => throw new InvalidOperationException("database is locked (simulated transient)");
+        => throw new Microsoft.Data.Sqlite.SqliteException("simulated: another connection holds the lock", 5); // SQLITE_BUSY
 }
 
 /// <summary>Consumer DbContext that registers only the EmailOtp mapping.</summary>
