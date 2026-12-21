@@ -32,6 +32,10 @@ jobs:
       - name: Test
         run: dotnet test tests/EmailOtp.Tests -c Release --no-build --logger "console;verbosity=detailed"
 
+      # Package validation compares the public API with the published baseline version.
+      - name: Pack and check API compatibility
+        run: dotnet pack -c Release --no-build -o artifacts
+
   windows:
     runs-on: windows-latest
     steps:

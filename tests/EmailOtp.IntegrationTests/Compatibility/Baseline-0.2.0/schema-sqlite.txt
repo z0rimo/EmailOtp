@@ -1,0 +1,30 @@
+entity EmailOtp.EntityFramework.EmailOtpChallenge
+  AttemptCount: Int32 -> AttemptCount INTEGER, nullable=False, max=, token=False, generated=Never, collation=
+  CodeHash: Byte[] -> CodeHash BLOB, nullable=False, max=64, token=False, generated=Never, collation=
+  CreatedAt: DateTimeOffset -> CreatedAt INTEGER, nullable=False, max=, token=False, generated=Never, collation=
+  Email: String -> Email TEXT, nullable=False, max=320, token=False, generated=Never, collation=
+  ExpiresAt: DateTimeOffset -> ExpiresAt INTEGER, nullable=False, max=, token=False, generated=Never, collation=
+  Id: Guid -> Id TEXT, nullable=False, max=, token=False, generated=OnAdd, collation=
+  Purpose: String -> Purpose TEXT, nullable=False, max=64, token=False, generated=Never, collation=
+  RowVersion: Byte[] -> RowVersion BLOB, nullable=False, max=, token=True, generated=Never, collation=
+  Status: EmailOtpChallengeStatus -> Status INTEGER, nullable=False, max=, token=False, generated=Never, collation=
+  UpdatedAt: DateTimeOffset -> UpdatedAt INTEGER, nullable=False, max=, token=False, generated=Never, collation=
+
+CREATE TABLE "EmailOtpChallenges" (
+    "Id" TEXT NOT NULL CONSTRAINT "PK_EmailOtpChallenges" PRIMARY KEY,
+    "Email" TEXT NOT NULL,
+    "Purpose" TEXT NOT NULL,
+    "CodeHash" BLOB NOT NULL,
+    "ExpiresAt" INTEGER NOT NULL,
+    "CreatedAt" INTEGER NOT NULL,
+    "UpdatedAt" INTEGER NOT NULL,
+    "AttemptCount" INTEGER NOT NULL,
+    "Status" INTEGER NOT NULL,
+    "RowVersion" BLOB NOT NULL
+);
+
+
+CREATE UNIQUE INDEX "IX_EmailOtpChallenges_Email_Purpose" ON "EmailOtpChallenges" ("Email", "Purpose") WHERE [Status] = 0;
+
+
+CREATE INDEX "IX_EmailOtpChallenges_ExpiresAt" ON "EmailOtpChallenges" ("ExpiresAt");
