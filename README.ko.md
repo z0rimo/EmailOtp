@@ -4,6 +4,8 @@
 
 **ASP.NET Core용 이메일 매직코드(일회용 비밀번호) 기반 패스워드리스 로그인.**
 
+[문서 목차(영어)](https://github.com/z0rimo/EmailOtp/blob/main/docs/INDEX.md)
+
 > ⚠️ 이것은 TOTP/HOTP(`Otp.NET`, Google Authenticator 등)가 **아닙니다**. 공유 비밀키도,
 > 시간 윈도우 알고리즘도 없습니다. 대신 서버가 **짧은 수명의 코드를 생성·전달(이메일/SMS 등)하고,
 > 그 코드의 전체 수명주기를 데이터베이스에서 관리**합니다 — Slack, Notion 등이 쓰는
@@ -190,9 +192,10 @@ EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
 
 ## Provider 및 저장소 참고
 
-- **provider 지원 수준:** 자동 테스트는 net8.0에서 실제 **SQLite** 데이터베이스로 병렬 검증을 포함한 전체 스위트를
-  실행합니다. **SQL Server**는 생성되는 스키마만 확인하며, 실제 서버에서 실행하는 자동 테스트는 아직 없습니다.
-  **그 외 provider는 테스트 전까지 미지원** — 동작할 수는 있으나 미검증입니다.
+- **시험한 DB:** `main` 브랜치의 CI가 net8.0, net9.0, net10.0에서 **SQL Server 2022**(`READ_COMMITTED_SNAPSHOT`
+  끔·켬), **PostgreSQL 17**(아래의 인덱스 필터 사용), **SQLite**로 통합 테스트를 실행합니다. 1회 사용, 새 코드로 교체,
+  시도 제한, 병렬 요청과 병렬 검증을 확인합니다. 이 저장소의 코드를 시험하는 것이며, nuget.org에 이미 게시된 패키지를
+  시험하는 것은 아닙니다. **다른 DB와 버전은 시험하지 않았습니다.** 동작할 수는 있으나 확인된 것은 아닙니다.
 - **0.2.0은 재시도 실행 전략을 지원하지 않습니다.** `EnableRetryOnFailure`(SQL Server, Azure SQL) 같은 재시도 전략을
   켜면 `RequestAsync`가 메일을 보낸 *뒤에* `InvalidOperationException`을 던지고, 그 코드는 동작하지 않습니다.
   `RequestAsync` 호출을 `CreateExecutionStrategy().ExecuteAsync(...)`로 감싸지 마세요. 재시도할 때마다 메일이 다시
@@ -208,13 +211,12 @@ EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
   트랜잭션이 **`BEGIN IMMEDIATE`** 라서 BEGIN 시점에 write 소유권을 잡고, 같은 슬롯에 대한 두 activation이
   겹쳐도 거기서 직렬화되어 shared→exclusive 락 업그레이드 deadlock을 피하며, **delivery deadline 검사도 write
   소유권 확보 후 평가**됩니다. SQLite에서 겹치는 activation과 rollback을 테스트했습니다.
-  다른 provider는 일반 트랜잭션을 쓰며, 그 환경의 동시 activation(락 대기 중에도 deadline 검사가 유지되는지 포함)은
-  **자동 테스트로 확인하지 않았습니다**. 인식된 transient-lock/concurrency 충돌은 bounded retry(jitter
-  포함), 지속적 충돌은 transient `EmailOtpConcurrencyException`으로 표면화됩니다(요청 재시도).
+  다른 provider는 일반 트랜잭션을 씁니다. SQL Server와 PostgreSQL에서 같은 주소의 병렬 요청을 시험하지만, 락을
+  기다리는 동안에도 deadline 검사가 유지되는지는 **자동 테스트로 확인하지 않았습니다**. 인식된
+  transient-lock/concurrency 충돌은 bounded retry(jitter 포함), 지속적 충돌은 transient `EmailOtpConcurrencyException`으로 표면화됩니다(요청 재시도).
 - **단일 active 슬롯**은 `(Email, Purpose) WHERE [Status] = 0` **filtered unique index**로 보장됩니다.
   partial/filtered unique index를 지원하는 provider가 필요합니다 — SQLite·SQL Server는 작성한 그대로
-  생성됩니다. 그 외 provider는 CI 대상이 아닙니다. PostgreSQL은 partial index는 되지만 식별자 quoting이
-  달라, provider에 맞는 필터를 넘기세요:
+  생성됩니다. PostgreSQL은 partial index는 되지만 식별자 quoting이 달라, provider에 맞는 필터를 넘기세요:
   ```csharp
   modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0"); // 예: PostgreSQL
   ```

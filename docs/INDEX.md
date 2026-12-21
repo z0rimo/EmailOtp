@@ -29,7 +29,7 @@ The packages include XML documentation, so your editor shows it. In the source, 
 
 ## Database compatibility
 
-CI runs the [integration tests](../tests/EmailOtp.IntegrationTests) on .NET 8, 9 and 10 against these databases:
+CI on the `main` branch runs the [integration tests](../tests/EmailOtp.IntegrationTests) on .NET 8, 9 and 10 against these databases:
 
 | Database | Tested version |
 |---|---|
@@ -57,4 +57,5 @@ Other databases and versions are not tested. Retrying execution strategies such 
 
 ## Release history
 
-[GitHub Releases](https://github.com/z0rimo/EmailOtp/releases)
+- [Changelog](../CHANGELOG.md): what changed in each version, and what is merged but not released
+- [GitHub Releases](https://github.com/z0rimo/EmailOtp/releases)
