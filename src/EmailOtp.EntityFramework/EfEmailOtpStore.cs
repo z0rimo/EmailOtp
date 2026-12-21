@@ -128,6 +128,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                     pending.UpdatedAt = now;
                     pending.RowVersion = NewToken();
                     await _db.SaveChangesAsync(cancellationToken);
+                    commitSent.Value = false; // the row was still pending, so an earlier commit did not land
                     await tx.CommitAsync(cancellationToken);
                     throw new EmailOtpConcurrencyException(
                         "Challenge could not be activated: its pending-delivery deadline has passed. Request a new code.");

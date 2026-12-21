@@ -125,6 +125,26 @@ public abstract class ActivationReliabilityTests
         Assert.True((await setup.VerifyAsync(Email, old)).Succeeded);
     }
 
+    [Fact]
+    public async Task Code_that_expired_after_a_rolled_back_commit_is_not_reported_as_activated()
+    {
+        await using var database = await CreateDatabaseAsync();
+        var transient = await Assert.ThrowsAnyAsync<DbException>(() => database.ScalarAsync("SELECT 1/0"));
+        // The promotion is not committed; by the replay the deadline has passed, and the response to committing
+        // the expiry is lost as well, so the strategy replays once more and finds the row expired.
+        var fault = new ExpireBetweenCommits(transient);
+        await using var app = database.CreateApp(o => o.Expiry = ExpireBetweenCommits.Expiry, o =>
+        {
+            EnableRetry(database, o);
+            o.AddInterceptors(fault);
+        });
+
+        await Assert.ThrowsAsync<EmailOtpConcurrencyException>(() => app.RequestCodeAsync(Email));
+
+        Assert.Equal(2, fault.Commits);
+        Assert.Equal("3", await database.ScalarAsync("""SELECT "Status" FROM "EmailOtpChallenges" """)); // Expired
+    }
+
     protected EmailOtpApp CreateApp(TestDatabase database, Strategy strategy, params IInterceptor[] interceptors)
         => database.CreateApp(configure: o =>
         {
@@ -173,6 +193,27 @@ public abstract class ActivationReliabilityTests
                 await BeforeFailing();
             throw new CommitFault();
         }
+    }
+
+    private sealed class ExpireBetweenCommits(Exception transient) : DbTransactionInterceptor
+    {
+        public static readonly TimeSpan Expiry = TimeSpan.FromSeconds(3);
+
+        public int Commits { get; private set; }
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            if (++Commits > 1)
+                return result;
+            await Task.Delay(Expiry, cancellationToken);
+            throw transient;
+        }
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+            => Commits == 2 ? throw transient : Task.CompletedTask;
     }
 
     /// <summary>Fails the first updates; only activation updates rows while a code is being issued.</summary>
