@@ -140,6 +140,8 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
         // reason may still have reached the server, so it is settled once by looking at the row again; anything
         // else propagates.
         var settled = false;
+        // The rows loaded here, to stop tracking them at the end. Rows the caller tracks for other reasons stay.
+        var loaded = new List<EmailOtpChallenge>();
         for (var attempt = 0; ; attempt++)
         {
             // Acquire the transaction inside the try so a busy/locked failure on BEGIN IMMEDIATE — the most
@@ -153,6 +155,8 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                 (tx, sqliteTx, openedConnection) = await BeginActivationTransactionAsync(cancellationToken);
 
                 var pending = await Set.AsTracking().FirstOrDefaultAsync(c => c.Id == challengeId, cancellationToken);
+                if (pending is not null)
+                    loaded.Add(pending);
                 if (pending is null || pending.Status != EmailOtpChallengeStatus.PendingDelivery)
                 {
                     await tx.RollbackAsync(cancellationToken);
@@ -194,6 +198,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                              && c.Purpose == pending.Purpose
                              && c.Status == EmailOtpChallengeStatus.Active)
                     .ToListAsync(cancellationToken);
+                loaded.AddRange(existing);
 
                 // Not tracked while an old row is saved, so that the consumer's hooks for that save cannot change it.
                 if (existing.Count > 0)
@@ -212,6 +217,8 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                     // (e.g. a shadow concurrency token). The new load also brings the current RowVersion, so a row
                     // that ended in the meantime is only recognized by its status.
                     pending = await Set.AsTracking().FirstOrDefaultAsync(c => c.Id == challengeId, cancellationToken);
+                    if (pending is not null)
+                        loaded.Add(pending);
                     if (pending is null || pending.Status != EmailOtpChallengeStatus.PendingDelivery)
                         throw new DbUpdateConcurrencyException("The challenge was changed by another operation.");
                 }
@@ -242,7 +249,9 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
             }
             finally
             {
-                DetachAll();
+                foreach (var c in loaded)
+                    Detach(c);
+                loaded.Clear();
                 if (tx is not null)
                     await tx.DisposeAsync();
                 if (sqliteTx is not null)
@@ -267,7 +276,8 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
             }
             catch (Exception ex) when (CanRetryDeadlock(ex))
             {
-                DetachAll(); // the server rolled the attempt back, so nothing was counted: reload and count it once
+                // The server rolled the attempt back, so nothing was counted: reload and count it once. The row is
+                // no longer tracked; saving stops tracking it either way.
                 await JitterAsync(cancellationToken);
             }
         }
@@ -356,7 +366,6 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
             }
             catch (Exception ex) when (CanRetryDeadlock(ex))
             {
-                DetachAll();
                 await JitterAsync(cancellationToken);
             }
         }
@@ -587,11 +596,5 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
     {
         if (entity is not null)
             _db.Entry(entity).State = EntityState.Detached;
-    }
-
-    private void DetachAll()
-    {
-        foreach (var entry in _db.ChangeTracker.Entries<EmailOtpChallenge>().ToList())
-            entry.State = EntityState.Detached;
     }
 }
