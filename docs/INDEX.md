@@ -59,6 +59,7 @@ Other databases and versions are not tested. [Retrying execution strategies](../
 ## Contributing
 
 - [Contributing guide](../CONTRIBUTING.md): how to build and test, compatibility rules, and which documents to update with a change
+- [Open an issue](https://github.com/z0rimo/EmailOtp/issues/new/choose): bug report or feature request. Report security problems privately, as the [security policy](../SECURITY.md) explains
 
 ## Release history
 

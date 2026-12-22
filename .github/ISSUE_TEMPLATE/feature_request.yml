@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest a change or a new feature. Please open this before writing the code.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you are trying to do, and why the current API or documentation does not cover it.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What you would like EmailOtp to do. Say whether it changes the public API or the database schema.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Workarounds or other libraries you considered.
