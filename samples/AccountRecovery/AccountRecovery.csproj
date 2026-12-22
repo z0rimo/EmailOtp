@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <PackageReference Include="Zolab.EmailOtp" Version="$(EmailOtpVersion)" />
+    <PackageReference Include="Zolab.EmailOtp.EntityFramework" Version="$(EmailOtpVersion)" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
+  </ItemGroup>
+
+</Project>

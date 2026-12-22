@@ -125,7 +125,8 @@ EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
 
 Keep the same value across restarts and instances; codes issued under another pepper don't verify.
 
-For a runnable project with rate limits, see the [samples](https://github.com/z0rimo/EmailOtp/blob/main/samples/README.md).
+Runnable samples with tests: a [minimal API](https://github.com/z0rimo/EmailOtp/tree/main/samples/MinimalApi) with rate limits, and a
+[password reset](https://github.com/z0rimo/EmailOtp/tree/main/samples/AccountRecovery) that keeps accounts private.
 
 ## Before you go to production
 

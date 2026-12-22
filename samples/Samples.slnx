@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="AccountRecovery/AccountRecovery.csproj" />
+  <Project Path="AccountRecovery.Tests/AccountRecovery.Tests.csproj" />
   <Project Path="MinimalApi/MinimalApi.csproj" />
   <Project Path="MinimalApi.Tests/MinimalApi.Tests.csproj" />
 </Solution>

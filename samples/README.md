@@ -5,6 +5,7 @@ These projects use the **published** packages from nuget.org, the way your appli
 | Sample | Shows |
 |--------|-------|
 | [`MinimalApi`](MinimalApi) | Emailed sign-in codes in a minimal API with SQLite: registration, generic failure responses, rate limits per address and per client, and 503 for transient conflicts |
+| [`AccountRecovery`](AccountRecovery) | Password reset by emailed code: the same answer whether or not the account exists, codes sent to and checked against the stored address, a separate purpose, and older sessions ended after the reset. See its [README](AccountRecovery/README.md) |
 
 ## Run `MinimalApi`
 
