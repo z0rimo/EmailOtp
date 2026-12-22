@@ -34,7 +34,7 @@ jobs:
           [[ $WAIT_MINUTES =~ ^[0-9]+$ ]] || { echo "::error::wait-minutes must be a number"; exit 1; }
           mkdir out
           for id in Zolab.EmailOtp Zolab.EmailOtp.EntityFramework; do
-            lower=${id,,}; url="https://api.nuget.org/v3-flatcontainer/$lower/$VERSION/$lower.$VERSION.nupkg"
+            lower=${id,,}; v=${VERSION,,}; url="https://api.nuget.org/v3-flatcontainer/$lower/$v/$lower.$v.nupkg"
             for minute in $(seq 0 "$WAIT_MINUTES"); do
               curl -fsSL -o "out/$id.$VERSION.nupkg" "$url" && break
               [ "$minute" -lt "$WAIT_MINUTES" ] && sleep 60
