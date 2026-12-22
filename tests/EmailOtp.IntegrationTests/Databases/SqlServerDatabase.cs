@@ -65,7 +65,39 @@ public sealed class SqlServerDatabase : TestDatabase
     {
         await using (var connection = new SqlConnection(ConnectionString))
             SqlConnection.ClearPool(connection);
-        await ExecuteAsync(_admin, $"ALTER DATABASE [{_name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{_name}]");
+        await DropAsync(_admin, _name);
+    }
+
+    /// <summary>Server errors that mean "busy, try again": a database lock could not be placed (5061) or timed out
+    /// (1222), the database is still in use (3702, 5070), or a deadlock (1205).</summary>
+    private static readonly HashSet<int> BusyErrors = [5061, 1222, 3702, 5070, 1205];
+
+    /// <summary>
+    /// Drops a test database. While other tests create and drop databases on the same server, the server can report
+    /// it busy; that is retried a few times with a growing pause. A database that is already gone counts as dropped.
+    /// If it still fails, the error says that only the cleanup failed, so it can be told apart from a test failure.
+    /// </summary>
+    internal static async Task DropAsync(string admin, string name)
+    {
+        const int attempts = 5;
+        var sql = $"IF DB_ID(N'{name}') IS NOT NULL BEGIN " +
+                  $"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]; END";
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await ExecuteAsync(admin, sql);
+                return;
+            }
+            catch (SqlException e) when (e.Errors.Cast<SqlError>().Any(x => BusyErrors.Contains(x.Number)))
+            {
+                if (attempt == attempts)
+                    throw new InvalidOperationException(
+                        $"Cleanup only: could not drop test database {name} after {attempts} attempts; " +
+                        "the test had already finished.", e);
+                await Task.Delay(TimeSpan.FromSeconds(attempt));
+            }
+        }
     }
 
     private static async Task ExecuteAsync(string connectionString, string sql)
