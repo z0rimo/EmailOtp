@@ -9,7 +9,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
     <!-- Override with -p:EmailOtpVersion=... to try another build of the packages. -->
-    <EmailOtpVersion Condition="'$(EmailOtpVersion)' == ''">0.2.0</EmailOtpVersion>
+    <EmailOtpVersion Condition="'$(EmailOtpVersion)' == ''">0.2.1</EmailOtpVersion>
   </PropertyGroup>
 
 </Project>
