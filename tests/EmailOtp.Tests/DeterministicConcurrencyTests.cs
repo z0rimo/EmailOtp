@@ -302,6 +302,80 @@ public class DeterministicConcurrencyTests : IDisposable
         Assert.Equal(EmailOtpChallengeStatus.Expired, (await RowAsync(a.Id)).Status);
     }
 
+    /// <summary>Advances the clock when the first UPDATE runs, as if that save had waited for a lock.</summary>
+    private sealed class AdvanceClockOnFirstUpdateInterceptor(TestTimeProvider clock, TimeSpan by) : DbCommandInterceptor
+    {
+        private int _tripped;
+
+        public override ValueTask<InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, CommandEventData eventData,
+            InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Trip(command);
+            return new(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            System.Data.Common.DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            Trip(command);
+            return new(result);
+        }
+
+        private void Trip(System.Data.Common.DbCommand command)
+        {
+            if (command.CommandText.Contains("UPDATE ", StringComparison.Ordinal)
+                && Interlocked.Exchange(ref _tripped, 1) == 0)
+                clock.Advance(by);
+        }
+    }
+
+    [Fact]
+    public async Task Activation_that_passes_its_deadline_while_saving_is_rolled_back()
+    {
+        // The current code is valid for an hour. A newer pending code has a delivery deadline of T0+10; its activation
+        // starts at T0, and its first write (superseding the current code) takes until T0+11.
+        var current = NewChallenge("late@example.com", codeHash: WrongHash);
+        await using (var ctx = NewContext())
+        {
+            var store = NewStore(ctx);
+            await store.CreatePendingAsync(current);
+            await store.ActivateAsync(current.Id, TimeSpan.FromHours(1));
+        }
+
+        var pending = NewChallenge("late@example.com", deadline: T0.AddMinutes(10));
+        await using (var ctx = NewContext())
+            await NewStore(ctx).CreatePendingAsync(pending);
+
+        var clock = new TestTimeProvider(T0);
+        await using var actCtx = NewContext(new AdvanceClockOnFirstUpdateInterceptor(clock, TimeSpan.FromMinutes(11)));
+        var ex = await Assert.ThrowsAsync<EmailOtpConcurrencyException>(
+            () => new EfEmailOtpStore<TestEmailOtpDbContext>(actCtx, clock).ActivateAsync(pending.Id, TimeSpan.FromMinutes(10)));
+
+        // The same outcome as a deadline that had already passed when the activation started.
+        Assert.Contains("deadline has passed", ex.Message);
+        Assert.Equal(EmailOtpChallengeStatus.Expired, (await RowAsync(pending.Id)).Status);
+        Assert.Equal(EmailOtpChallengeStatus.Active, (await RowAsync(current.Id)).Status);
+        Assert.Empty(actCtx.ChangeTracker.Entries());
+    }
+
+    [Fact]
+    public async Task KNOWN_LIMIT_verification_whose_save_waits_past_expiry_still_succeeds()
+    {
+        // Verification checks the expiry before it saves. Running it in a transaction to check again before the commit
+        // would break applications whose SaveChanges overrides open transactions of their own.
+        var id = await SeedActiveAsync("wait@example.com"); // valid until T0+10
+
+        var clock = new TestTimeProvider(T0.AddMinutes(9));
+        await using var ctx = NewContext(new AdvanceClockOnFirstUpdateInterceptor(clock, TimeSpan.FromMinutes(2)));
+        var result = await new EfEmailOtpStore<TestEmailOtpDbContext>(ctx, clock)
+            .VerifyAsync("wait@example.com", EmailOtpPurposes.Login, CorrectHash, 5);
+
+        Assert.Equal(EmailOtpStoreVerificationOutcome.Success, result.Outcome);
+        Assert.Equal(EmailOtpChallengeStatus.Verified, (await RowAsync(id)).Status);
+    }
+
     [Fact]
     public async Task Verify_returns_expired_when_clock_crosses_expiry_during_cas_retry()
     {

@@ -167,6 +167,89 @@ public abstract class ActivationReliabilityTests
     }
 
     [Fact]
+    public async Task Activation_that_waits_past_the_delivery_deadline_leaves_the_current_code()
+    {
+        await using var database = await CreateDatabaseAsync();
+        var clock = new ManualClock(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var blocker = new HoldRowOnFirstUpdate(database, clock, TimeSpan.FromMinutes(11));
+        await using var app = database.CreateApp(configure: o => o.AddInterceptors(blocker), clock: clock);
+        await app.RequestCodeAsync(Email);
+        var current = await database.ScalarAsync("""SELECT "Id" FROM "EmailOtpChallenges" WHERE "Status" = 0""");
+
+        // Replacing the code has to wait for another transaction's lock on the current row. Meanwhile the new code's
+        // delivery deadline (10 minutes) passes.
+        blocker.Armed = true;
+        var ex = await Assert.ThrowsAsync<EmailOtpConcurrencyException>(() => app.RequestCodeAsync(Email));
+
+        // The same exception as for a deadline that had passed before the activation began. The mail was sent.
+        Assert.Contains("deadline has passed", ex.Message);
+        Assert.True(blocker.Waited);
+        Assert.Equal(2, app.Outbox.Count);
+        Assert.Equal(current, await database.ScalarAsync("""SELECT "Id" FROM "EmailOtpChallenges" WHERE "Status" = 0"""));
+        Assert.Equal("1", await database.ScalarAsync("""SELECT COUNT(*) FROM "EmailOtpChallenges" WHERE "Status" = 3""")); // Expired
+        Assert.Equal("2", await database.ScalarAsync("""SELECT COUNT(*) FROM "EmailOtpChallenges" """));
+    }
+
+    private sealed class ManualClock(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
+    }
+
+    /// <summary>
+    /// Once armed, makes the first UPDATE wait: another transaction locks the active row, advances the clock and
+    /// commits after a short delay.
+    /// </summary>
+    private sealed class HoldRowOnFirstUpdate(TestDatabase database, ManualClock clock, TimeSpan advance) : DbCommandInterceptor
+    {
+        private int _tripped;
+
+        public bool Armed { get; set; }
+
+        public bool Waited { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            await HoldAsync(command);
+            return result;
+        }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            await HoldAsync(command);
+            return result;
+        }
+
+        private async Task HoldAsync(DbCommand command)
+        {
+            if (!Armed || !command.CommandText.Contains("UPDATE ", StringComparison.Ordinal)
+                || Interlocked.Exchange(ref _tripped, 1) != 0)
+                return;
+
+            var other = database.CreateContext();
+            var tx = await other.Database.BeginTransactionAsync();
+            await other.Database.ExecuteSqlRawAsync(
+                """UPDATE "EmailOtpChallenges" SET "UpdatedAt" = "UpdatedAt" WHERE "Status" = 0""");
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(500);
+                clock.Advance(advance);
+                Waited = true;
+                await tx.CommitAsync();
+                await tx.DisposeAsync();
+                await other.DisposeAsync();
+            });
+        }
+    }
+
+    [Fact]
     public async Task Code_revoked_after_a_rolled_back_commit_is_not_reported_as_activated()
     {
         await using var database = await CreateDatabaseAsync();

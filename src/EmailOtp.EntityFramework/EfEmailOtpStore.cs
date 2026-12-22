@@ -43,6 +43,11 @@ namespace EmailOtp.EntityFramework;
 /// A caller that verifies inside its own transaction and rolls it back also undoes the counted attempt or the use
 /// of the code, which then works again.
 ///
+/// Expiry is checked before a verification saves. If that save waits for a lock, a correct code can still be accepted
+/// after it expired, by as long as the save waited. (Checking again before a commit would need a transaction of our
+/// own, which overrides that open their own cannot share.) Activation, which runs in a transaction anyway, checks its
+/// delivery deadline again right before committing.
+///
 /// Other failures are only ever on the strict side: the cap holds and a code works once, but a saved change is not
 /// reported as such.
 /// - A cancellation or exception raised once the write has reached the database still surfaces.
@@ -229,6 +234,14 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                 pending.RowVersion = NewToken();
                 await SaveAsync(pending, cancellationToken);
 
+                // The saves may have waited for locks. If the deadline passed meanwhile, undo them and read the row
+                // again, which then expires it and keeps the current active code.
+                if (_clock.GetUtcNow() >= pendingExpiry.Value)
+                {
+                    await tx.RollbackAsync(cancellationToken);
+                    continue;
+                }
+
                 committing = true;
                 await tx.CommitAsync(cancellationToken);
                 return new EmailOtpActivationResult(pending.ExpiresAt);
@@ -305,8 +318,8 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
             return new EmailOtpStoreVerificationResult(EmailOtpStoreVerificationOutcome.NotFound, 0);
         }
 
-        // Read the clock here, immediately before the transition, on every retry — so a request that
-        // started before expiry cannot commit after it.
+        // Read the clock here, immediately before the transition, on every retry. A save that then waits for a lock
+        // can still commit after the expiry; see the limits above.
         var now = _clock.GetUtcNow();
         if (c.ExpiresAt <= now)
         {

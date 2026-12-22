@@ -233,13 +233,16 @@ Core는 직접 여는 트랜잭션을 `CreateExecutionStrategy().ExecuteAsync(..
   때문에 EmailOtp에 재시도 없는 전용 컨텍스트를 주었다면 그대로 동작하지만, 더는 필요하지 않습니다.
   알려진 제한: `VerifyAsync`가 저장하는 중에 연결이 끊기면, 재시도 전략 때문에 맞는 코드가 소모되고도 `NotFound`가
   반환되거나 오답 1회가 2회로 집계될 수 있습니다. 이때 사용자는 새 코드를 요청하면 됩니다.
+  알려진 제한: `VerifyAsync`는 저장하기 전에 만료를 확인합니다. 그 저장이 락을 기다려야 하면, 맞는 코드가 만료된
+  뒤에도 저장이 기다린 시간만큼 받아들여질 수 있습니다.
 - **동시 발급:** activation은 기존 코드 supersede + 새 코드 promote를 **한 트랜잭션 안에서 원자적으로** 수행합니다
   (실패 시 rollback이 기존 active를 복원 → 교체 실패가 슬롯을 코드 없는 상태로 남기지 않음). SQLite에서는
   트랜잭션이 **`BEGIN IMMEDIATE`** 라서 BEGIN 시점에 write 소유권을 잡고, 같은 슬롯에 대한 두 activation이
   겹쳐도 거기서 직렬화되어 shared→exclusive 락 업그레이드 deadlock을 피하며, **delivery deadline 검사도 write
   소유권 확보 후 평가**됩니다. SQLite에서 겹치는 activation과 rollback을 테스트했습니다.
-  다른 provider는 일반 트랜잭션을 씁니다. SQL Server와 PostgreSQL에서 같은 주소의 병렬 요청을 시험하지만, 락을
-  기다리는 동안에도 deadline 검사가 유지되는지는 **자동 테스트로 확인하지 않았습니다**. 인식된
+  다른 provider는 일반 트랜잭션을 씁니다. SQL Server와 PostgreSQL에서 같은 주소의 병렬 요청을 시험합니다. 커밋
+  직전에 deadline을 다시 확인하므로, 락을 기다리다 deadline을 넘긴 activation은 롤백되고 기존 코드가 유지됩니다.
+  이 동작은 SQL Server와 PostgreSQL에서 시험합니다. 인식된
   transient-lock/concurrency 충돌은 bounded retry(jitter 포함), 지속적 충돌은 transient `EmailOtpConcurrencyException`으로 표면화됩니다(요청 재시도).
 - **단일 active 슬롯**은 `(Email, Purpose) WHERE [Status] = 0` **filtered unique index**로 보장됩니다.
   partial/filtered unique index를 지원하는 provider가 필요합니다 — SQLite·SQL Server는 작성한 그대로
