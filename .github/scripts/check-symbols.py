@@ -48,22 +48,21 @@ def found(pdb, key, checksum, attempt):
         return False, type(e).__name__
 
 
-pending = [(p.rsplit("/", 1)[-1], *item) for p in args.packages for item in pdbs(p)]
+entries = [(p.rsplit("/", 1)[-1], *item) for p in args.packages for item in pdbs(p)]
+# An assembly without a PDB reference cannot get one later: report it once and keep it as a failure.
+permanent = [(package, entry) for package, entry, pdb, _, _ in entries if pdb is None]
+for package, entry in permanent:
+    print(f"MISSING {package} {entry}: no PDB reference in the assembly")
+pending = [e for e in entries if e[2] is not None]
 for attempt in range(1, args.attempts + 1):
     still = []
     for package, entry, pdb, key, checksum in pending:
-        if pdb is None:
-            print(f"MISSING {package} {entry}: no PDB reference in the assembly")
-            still.append((package, entry, pdb, key, checksum))
-            continue
         ok, why = found(pdb, key, checksum, attempt)
         print(f"{'ok     ' if ok else 'MISSING'} {package} {entry} (attempt {attempt}: {why})")
         if not ok:
             still.append((package, entry, pdb, key, checksum))
-    pending = [p for p in still if p[2] is not None]
-    if not still:
-        sys.exit(0)
+    pending = still
     if not pending or attempt == args.attempts:
         break
     time.sleep(args.delay)
-sys.exit(1)
+sys.exit(1 if permanent or pending else 0)
