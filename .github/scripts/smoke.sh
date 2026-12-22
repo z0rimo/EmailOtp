@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
-# Install the candidate packages into an empty project and run one request/verify round trip.
-# usage: smoke.sh <package-dir> <version> <net8.0|net9.0|net10.0>
+# Install the packages into an empty project and run one request/verify round trip.
+# usage: smoke.sh <package-dir|nuget.org> <version> <net8.0|net9.0|net10.0>
+# With a directory, Zolab.EmailOtp* come only from it (the candidate). With nuget.org, everything comes from nuget.org.
 set -euo pipefail
-dir=$(cd "$1" && pwd); version=$2; tfm=$3
+version=$2; tfm=$3
+if [ "$1" = nuget.org ]; then dir=; else dir=$(cd "$1" && pwd); fi
 case $tfm in net8.0) ef=8.0.11;; net9.0) ef=9.0.17;; net10.0) ef=10.0.9;; *) echo "unknown TFM $tfm" >&2; exit 2;; esac
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; cd "$work"
 # A private cache, so a published package of the same version cannot be used by mistake.
 export NUGET_PACKAGES="$work/packages"
+if [ -z "$dir" ]; then
+cat > nuget.config <<XML
+<configuration>
+  <packageSources><clear /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources>
+</configuration>
+XML
+else
 cat > nuget.config <<XML
 <configuration>
   <packageSources><clear />
@@ -18,6 +27,7 @@ cat > nuget.config <<XML
   </packageSourceMapping>
 </configuration>
 XML
+fi
 cat > Smoke.csproj <<XML
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>$tfm</TargetFramework><RollForward>LatestPatch</RollForward>

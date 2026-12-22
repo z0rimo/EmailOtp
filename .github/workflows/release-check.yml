@@ -1,0 +1,86 @@
+name: Release check
+
+# Run by hand after a release: are the packages on nuget.org installable on every target framework, and does the
+# symbol server have their PDBs? Problems are reported as warnings on the run, because a published version cannot
+# be changed, only followed by a new one. Nothing is published or changed.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published version to check, e.g. 0.2.1
+        required: true
+      wait-minutes:
+        description: How long to wait for nuget.org to serve the version
+        default: '30'
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+  WAIT_MINUTES: ${{ inputs.wait-minutes }}
+
+jobs:
+  symbols:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the packages from nuget.org
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::not a version: $VERSION"; exit 1; }
+          [[ $WAIT_MINUTES =~ ^[0-9]+$ ]] || { echo "::error::wait-minutes must be a number"; exit 1; }
+          mkdir out
+          for id in Zolab.EmailOtp Zolab.EmailOtp.EntityFramework; do
+            lower=${id,,}; v=${VERSION,,}; url="https://api.nuget.org/v3-flatcontainer/$lower/$v/$lower.$v.nupkg"
+            for minute in $(seq 0 "$WAIT_MINUTES"); do
+              curl -fsSL -o "out/$id.$VERSION.nupkg" "$url" && break
+              [ "$minute" -lt "$WAIT_MINUTES" ] && sleep 60
+            done
+            [ -s "out/$id.$VERSION.nupkg" ] || { echo "::error::$id $VERSION is not on nuget.org after $WAIT_MINUTES minutes"; exit 1; }
+            # grep without -q reads all of unzip's output, so pipefail cannot trip on SIGPIPE.
+            unzip -Z1 "out/$id.$VERSION.nupkg" | grep -x '.signature.p7s' > /dev/null \
+              || echo "::warning title=Signature::$id $VERSION has no nuget.org signature file"
+          done
+          (cd out && sha256sum -- *.nupkg) | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check the symbols
+        run: |
+          if python3 -I .github/scripts/check-symbols.py --attempts 10 --delay 60 out/*.nupkg | tee symbols.txt; then
+            echo "Symbols: all found" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning title=Symbols::Some PDBs are not on the symbol server; see this step's log"
+            { echo "Symbols: missing"; grep MISSING symbols.txt | sort -u; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  install:
+    needs: symbols
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        tfm: [net8.0, net9.0, net10.0]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
+      # smoke.sh builds outside the repository, so global.json does not apply: it uses the newest SDK, as an
+      # application would.
+      - name: Show the SDK in use
+        run: cd "$RUNNER_TEMP" && dotnet --version
+      - name: Install from nuget.org and issue and verify a code
+        run: |
+          if .github/scripts/smoke.sh nuget.org "$VERSION" ${{ matrix.tfm }}; then
+            echo "Install on ${{ matrix.tfm }}: passed" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning title=Install on ${{ matrix.tfm }}::Installing $VERSION from nuget.org or the round trip failed; see this step's log"
+            echo "Install on ${{ matrix.tfm }}: FAILED" >> "$GITHUB_STEP_SUMMARY"
+          fi
