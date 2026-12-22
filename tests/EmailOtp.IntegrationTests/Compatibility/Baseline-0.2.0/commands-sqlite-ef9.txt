@@ -2,6 +2,11 @@
 INSERT INTO "EmailOtpChallenges" ("Id", "AttemptCount", "CodeHash", "CreatedAt", "Email", "ExpiresAt", "Purpose", "RowVersion", "Status", "UpdatedAt")
 VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9);
 
+SELECT "e"."Email", "e"."Purpose"
+FROM "EmailOtpChallenges" AS "e"
+WHERE "e"."Id" = @__entity_Id_0
+LIMIT 1
+
 SELECT "e"."Id", "e"."AttemptCount", "e"."CodeHash", "e"."CreatedAt", "e"."Email", "e"."ExpiresAt", "e"."Purpose", "e"."RowVersion", "e"."Status", "e"."UpdatedAt"
 FROM "EmailOtpChallenges" AS "e"
 WHERE "e"."Id" = @__challengeId_0
@@ -19,6 +24,11 @@ RETURNING 1;
 INSERT INTO "EmailOtpChallenges" ("Id", "AttemptCount", "CodeHash", "CreatedAt", "Email", "ExpiresAt", "Purpose", "RowVersion", "Status", "UpdatedAt")
 VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9);
 
+SELECT "e"."Email", "e"."Purpose"
+FROM "EmailOtpChallenges" AS "e"
+WHERE "e"."Id" = @__entity_Id_0
+LIMIT 1
+
 SELECT "e"."Id", "e"."AttemptCount", "e"."CodeHash", "e"."CreatedAt", "e"."Email", "e"."ExpiresAt", "e"."Purpose", "e"."RowVersion", "e"."Status", "e"."UpdatedAt"
 FROM "EmailOtpChallenges" AS "e"
 WHERE "e"."Id" = @__challengeId_0
@@ -32,6 +42,11 @@ UPDATE "EmailOtpChallenges" SET "RowVersion" = @p0, "Status" = @p1, "UpdatedAt" 
 WHERE "Id" = @p3 AND "RowVersion" = @p4
 RETURNING 1;
 
+SELECT "e"."Id", "e"."AttemptCount", "e"."CodeHash", "e"."CreatedAt", "e"."Email", "e"."ExpiresAt", "e"."Purpose", "e"."RowVersion", "e"."Status", "e"."UpdatedAt"
+FROM "EmailOtpChallenges" AS "e"
+WHERE "e"."Id" = @__challengeId_0
+LIMIT 1
+
 UPDATE "EmailOtpChallenges" SET "ExpiresAt" = @p0, "RowVersion" = @p1, "Status" = @p2, "UpdatedAt" = @p3
 WHERE "Id" = @p4 AND "RowVersion" = @p5
 RETURNING 1;
@@ -39,6 +54,11 @@ RETURNING 1;
 ## request with failed delivery
 INSERT INTO "EmailOtpChallenges" ("Id", "AttemptCount", "CodeHash", "CreatedAt", "Email", "ExpiresAt", "Purpose", "RowVersion", "Status", "UpdatedAt")
 VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9);
+
+SELECT "e"."Email", "e"."Purpose"
+FROM "EmailOtpChallenges" AS "e"
+WHERE "e"."Id" = @__entity_Id_0
+LIMIT 1
 
 SELECT "e"."Id", "e"."AttemptCount", "e"."CodeHash", "e"."CreatedAt", "e"."Email", "e"."ExpiresAt", "e"."Purpose", "e"."RowVersion", "e"."Status", "e"."UpdatedAt"
 FROM "EmailOtpChallenges" AS "e"

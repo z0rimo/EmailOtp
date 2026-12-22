@@ -31,6 +31,10 @@ small lifecycle — `PendingDelivery → Active → (Verified | Superseded | Exp
 `PendingDelivery → DeliveryFailed` — and a filtered unique index plus an optimistic-concurrency token keep
 the single-active invariant under concurrent requests.
 
+Email and purpose are compared **exactly**. The email is normalized first (trimmed and, by default, lower-cased);
+the purpose is used as given, so `"Login"` and `"login"` are different. A code verifies only for the email and
+purpose it was issued for, even if the database collation treats another value as equal.
+
 ## Security
 
 - Codes are stored as **HMAC-SHA256 with a server-side pepper**, never as plaintext or a bare
@@ -49,6 +53,11 @@ the single-active invariant under concurrent requests.
   still-valid active code.
 - Don't echo `FailureReason` **or** `RemainingAttempts` to end users — keep responses generic (see
   below). Treat both as logging / metrics / internal-handling only.
+- **Compare exactly in your own code too.** If you look up the account by the verified email, a database collation
+  may return an account with a different address. Check that the stored address equals the verified one before you
+  sign the user in.
+- **Treat EF Core logs as personal data.** On SQL Server, when two first requests for the same address run at the
+  same time, EF Core logs the conflict before EmailOtp retries it, and that message can contain the email address.
 
 > **Rate limiting is your responsibility.** The per-challenge attempt cap stops guessing a *single* code; it
 > does **not** stop request spam, repeated challenge replacement, distributed abuse, or endpoint flooding.
@@ -170,11 +179,35 @@ Keep the same value across restarts and instances; codes issued under another pe
 | Exception | From | When |
 |-----------|------|------|
 | `ArgumentException` | both | The email or purpose is empty, too long, or the email has no `@`. |
+| `ArgumentException` | `RequestAsync` | The email or purpose comes back from the database changed; see [column types](#providers--storage-notes). No mail is sent. |
+| `InvalidOperationException` | both | Your `DbContext` did not write the change, or the new row could not be read back because reads go to a [replica that lags behind](#providers--storage-notes). Fix the configuration; retrying does not help. |
 | `EmailOtpConcurrencyException` | both | A conflict persisted after the built-in retries, or delivery finished after the code's deadline. |
 | Whatever your sender throws | `RequestAsync` | Delivery failed. The new code is not activated. |
 
 If you look up an account before calling `RequestAsync`, handle these so that the response stays the same whether
 or not the account exists.
+
+### Transactions
+
+**Don't call `VerifyAsync` inside a transaction that may roll back.** EmailOtp writes through your `DbContext`, so a
+rollback also undoes the attempt count and the use of the code: wrong guesses stop counting, and a used code works
+again. Verify first, then start your transaction:
+
+```csharp
+var result = await otp.VerifyAsync(email, code, "password-reset", ct);
+if (!result.Succeeded) return Results.BadRequest();
+
+await using var tx = await db.Database.BeginTransactionAsync(ct);
+// change the password, then commit
+await tx.CommitAsync(ct);
+```
+
+If the later work fails, the code stays used and the user requests a new one. With a retrying execution strategy, EF
+Core makes you wrap your own transaction in `CreateExecutionStrategy().ExecuteAsync(...)`; keep `VerifyAsync`
+outside that block.
+
+Don't call `RequestAsync` inside your own transaction either: it starts one itself, and fails after the mail was
+sent.
 
 ## Configuration (`EmailOtpOptions`)
 
@@ -200,18 +233,15 @@ independent codes per purpose — `"login"`, `"email-change"`, `"password-reset"
 - **Tested databases:** CI on the `main` branch runs integration tests on net8.0, net9.0 and net10.0 against
   **SQL Server 2022** (with `READ_COMMITTED_SNAPSHOT` off and on), **PostgreSQL 17** (with the index filter shown
   below) and **SQLite**. They cover one-time use, replacement by a newer code, the attempt limit, and parallel
-  requests and verifications. They test the code in this repository, not the packages already published on
-  nuget.org. **Other databases and versions are untested**: they may work, but that is unverified.
-- **Retrying execution strategies are not supported in 0.2.0.** With `EnableRetryOnFailure` (SQL Server, Azure SQL)
-  or any other retrying strategy, `RequestAsync` throws `InvalidOperationException` *after* the mail was sent, and
-  that code does not work. Don't wrap the `RequestAsync` call in `CreateExecutionStrategy().ExecuteAsync(...)`: each
-  retry sends another mail. Give EmailOtp its own context without the retrying strategy instead:
-  ```csharp
-  builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlServer(cs, sql => sql.EnableRetryOnFailure()));
-  builder.Services.AddDbContext<OtpDbContext>(o => o.UseSqlServer(cs));   // calls modelBuilder.AddEmailOtp()
-  // ...
-      .UseEntityFramework<OtpDbContext>()
-  ```
+  requests and verifications. A release can only be published from a commit that passed them.
+  **Other databases and versions are untested**: they may work, but that is unverified.
+- **Retrying execution strategies** such as `EnableRetryOnFailure` work (tested on SQL Server and PostgreSQL). After
+  a transient fault only the database step that follows the mail is repeated, so the mail is not sent again. Don't
+  wrap `RequestAsync` in your own `CreateExecutionStrategy().ExecuteAsync(...)`: that repeats the whole call,
+  including the mail. If you gave EmailOtp a separate context without retries because of 0.2.0, it keeps working but
+  is no longer needed.
+  Known limitation: if the connection drops while `VerifyAsync` is saving, a retrying strategy can use up a correct
+  code and still return `NotFound`, or count one wrong guess as two. The user can request a new code.
 - **Concurrent issuance:** activation supersedes the old code and promotes the new one **atomically in one
   transaction** (a rollback restores the old active if anything fails, so a failed replacement never leaves the
   slot with no code). On SQLite the transaction is **`BEGIN IMMEDIATE`**, which takes write ownership at BEGIN
@@ -229,13 +259,55 @@ independent codes per purpose — `"login"`, `"email-change"`, `"password-reset"
   ```csharp
   modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0"); // e.g. PostgreSQL
   ```
+  The index uses the database collation. If the collation treats two different addresses as equal, they share one
+  slot: requesting a code for one replaces the active code of the other, although neither code verifies for the
+  other address. Don't key rate limits on the exact email string alone; also use the client IP or another signal.
+- **Column types:** the database must return the email and purpose exactly as they were saved. The default mapping
+  does. If you changed it so that a value comes back different, `RequestAsync` throws `ArgumentException` before the
+  mail is sent. Examples are a non-Unicode column (`varchar` on SQL Server) that cannot hold every character of the
+  address, a fixed-length column that pads the value, and a value converter that changes its casing.
+- **Read from the primary database.** `RequestAsync` reads the new row back before sending the mail. If your
+  application sends queries to a read replica that lags behind, `RequestAsync` can throw `InvalidOperationException`
+  and send no mail. The message then points to `SaveChanges` overrides, which are not the cause in this case.
 - **Concurrency token:** `RowVersion` is an **application-managed** token — the store rotates it on every
   write. It deliberately does **not** rely on SQL Server's auto-updating `rowversion`, so optimistic
   concurrency works the same on providers without one (e.g. SQLite).
+- **`SaveChanges` overrides and interceptors:** single use and the attempt limit rely on EF Core reporting what was
+  really saved. They are **not guaranteed** if your `DbContext` or an interceptor
+  - suppresses concurrency exceptions (for example in `ThrowingConcurrencyExceptionAsync`),
+  - skips a save or rolls it back, and still reports success,
+  - resolves a conflict by overwriting the row with its own values ("client wins"),
+  - reloads the EmailOtp row in an interceptor once the save has started, or
+  - gives `RowVersion` predictable values, such as a counter, and also skips saves or rolls them back.
+
+  Catching the conflict in a `SaveChangesAsync` override, reloading the rows and saving again is fine, except with
+  such predictable values. If one of these applies to your application, give EmailOtp its own `DbContext` without
+  that behavior.
 - **`PurgeExpiredAsync(now)`** is a **maintenance cleanup, not audit-log retention**. It deletes every
   challenge with `ExpiresAt <= now` regardless of status (including expired-but-active rows); non-expired
   rows are kept. Run it periodically from a background job, and record an audit trail separately if you
   need history.
+
+## Upgrading from 0.2.0 or earlier
+
+Version 0.2.1 fixes security problems; the [changelog](https://github.com/z0rimo/EmailOtp/blob/main/CHANGELOG.md)
+describes them. No migration is needed.
+
+**Update every instance.** You are fully protected once all of them run 0.2.1 and the codes issued before
+that have expired (10 minutes by default). Until then, an older instance does not protect the codes it verifies, and
+a code that was already used there may work once more on 0.2.1. Don't roll back.
+
+To avoid the wait, delete the active codes (the rows with `Status = 0` in `EmailOtpChallenges`) after the last older
+instance has stopped. Every user with an unused code then has to request a new one. The security advisories linked
+from the changelog have the details.
+
+On a case-insensitive database, these used to verify and now return `NotFound`:
+
+- the email is typed with different casing than when the code was requested, and `NormalizeEmailToLowerInvariant` is
+  `false` or your own normalizer keeps the casing
+- the code is requested with one casing of the purpose and verified with another, such as `"Login"` and `"login"`
+
+Keep the default normalization, and define each purpose once as a constant.
 
 ## Extensibility
 
@@ -251,7 +323,9 @@ of the interface (a later registration wins).
 | `IEmailOtpHasher`           | HMAC-SHA256 + pepper                       | custom KDF |
 | `IEmailOtpEmailNormalizer`  | trim + lower-invariant                    | custom normalization |
 
-`IEmailOtpStore` also exposes `PurgeExpiredAsync(now)` for periodic cleanup of expired rows.
+`IEmailOtpStore` also exposes `PurgeExpiredAsync(now)` for periodic cleanup of expired rows. If you write your own
+store, `VerifyAsync` must compare email and purpose exactly, and `CreatePendingAsync` must throw if it cannot store
+them exactly as given.
 
 ## Contributing
 

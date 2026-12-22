@@ -91,6 +91,27 @@ public abstract class ActivationReliabilityTests
         Assert.False((await app.VerifyAsync(Email, code)).Succeeded);
     }
 
+    [Theory]
+    [InlineData(Strategy.Default, true)]
+    [InlineData(Strategy.Default, false)]
+    [InlineData(Strategy.Retrying, true)]
+    [InlineData(Strategy.Retrying, false)]
+    public async Task Interceptor_that_replaces_the_row_version_does_not_disturb_activation(Strategy strategy, bool committed)
+    {
+        await using var database = await CreateDatabaseAsync();
+        var fault = new FailCommits(committed, times: 1);
+        await using var app = CreateApp(database, strategy, new NewVersionInterceptor(), fault);
+
+        await app.RequestCodeAsync(Email); // the first commit fails or its response is lost
+        var code = await app.RequestCodeAsync(Email);
+
+        Assert.Equal(2, app.Outbox.Count);
+        Assert.Equal(committed ? 2 : 3, fault.Commits);
+        Assert.Equal(4, (await app.VerifyAsync(Email, "wrong")).RemainingAttempts);
+        Assert.True((await app.VerifyAsync(Email, code)).Succeeded);
+        Assert.False((await app.VerifyAsync(Email, code)).Succeeded);
+    }
+
     [Fact]
     public async Task Code_used_before_the_lost_commit_is_settled_counts_as_activated()
     {
@@ -184,6 +205,18 @@ public abstract class ActivationReliabilityTests
     private sealed class SingleAttempt(DbContext context) : ExecutionStrategy(context, 0, TimeSpan.Zero)
     {
         protected override bool ShouldRetryOn(Exception exception) => false;
+    }
+
+    private sealed class NewVersionInterceptor : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            foreach (var entry in eventData.Context!.ChangeTracker.Entries())
+                if (entry.State is EntityState.Added or EntityState.Modified)
+                    entry.Property("RowVersion").CurrentValue = Guid.NewGuid().ToByteArray();
+            return new(result);
+        }
     }
 
     private sealed class CommitFault() : Exception("The connection was lost during commit.");

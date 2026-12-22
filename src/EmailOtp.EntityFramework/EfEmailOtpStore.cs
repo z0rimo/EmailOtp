@@ -23,6 +23,36 @@ namespace EmailOtp.EntityFramework;
 /// result. Only recognized unique-index / transient-lock / concurrency failures are retried (bounded, with
 /// jitter); other database errors propagate unchanged. They are recognized by the provider's error number or
 /// SQLSTATE, never by message text, which servers localize.
+///
+/// Two things are deliberately not left to the environment. Slot identity is ordinal: a row the database matched
+/// under its own collation is used only if its email and purpose equal the requested ones exactly, and a code is
+/// not issued if the database stored either of them differently. And saving does not depend on the consumer's
+/// change-tracking settings: changes are tracked and detected here, and if EF's own result is not clear-cut (zero
+/// rows, not accepted, undone, dropped from the tracker) the row is read back.
+///
+/// Limits. EF's own report of a save or a conflict is trusted. The application can defeat the attempt cap and
+/// one-time use with
+/// - an interceptor that suppresses concurrency exceptions;
+/// - an override that reports a save it skipped or rolled back;
+/// - an override that overwrites a conflicting row ("client wins"), which can turn a used code active again;
+/// - an interceptor that reloads our row once the save has started;
+/// - row versions that are predictable (e.g. incremented), if an override or interceptor also skips our save or
+///   rolls it back, even without claiming otherwise, and another request then writes the same version.
+/// Apart from the last case, an override may reload rows and save again, or swallow the exception.
+///
+/// A caller that verifies inside its own transaction and rolls it back also undoes the counted attempt or the use
+/// of the code, which then works again.
+///
+/// Other failures are only ever on the strict side: the cap holds and a code works once, but a saved change is not
+/// reported as such.
+/// - A cancellation or exception raised once the write has reached the database still surfaces.
+/// - One wrong code may be counted more than once, or a correct one consumed and reported as not found, if a
+///   retrying execution strategy repeats a save whose response was lost, or if another attempt or a deadlock gets in
+///   before a read-back. The same happens, and issuing fails, if the application replaces RowVersion and the store
+///   cannot tell which version was written: EF did not report the save as successful (an interceptor threw after the
+///   write, or the override wrote without EF), a hook replaced the version again after the save, or a nested save
+///   threw while starting.
+/// - A hook that sets RowVersion back to its old value makes every change look unsaved, so no code can be issued.
 /// </summary>
 internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
     where TContext : DbContext
@@ -59,8 +89,26 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
             RowVersion = NewToken(),
         };
         Set.Add(entity);
-        await _db.SaveChangesAsync(cancellationToken);
-        Detach(entity);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        finally
+        {
+            Detach(entity);
+        }
+
+        // Read the row back before anything is mailed. A column that cannot hold the address (non-Unicode, or
+        // converted on the way in) stores another string, and the mailed code would then verify that address.
+        var stored = await Set.AsNoTracking().IgnoreQueryFilters()
+            .Where(c => c.Id == entity.Id)
+            .Select(c => new { c.Email, c.Purpose })
+            .FirstOrDefaultAsync(cancellationToken) ?? throw NotPersisted();
+        if (!IsSameSlot(stored.Email, stored.Purpose, challenge.Email, challenge.Purpose))
+            throw new ArgumentException(
+                "The email or purpose did not come back from the database as it was written, so no code was issued. " +
+                "The column (non-Unicode, fixed-length) or its mapping (a value converter) changes such values.",
+                nameof(challenge));
     }
 
     public async Task<EmailOtpActivationResult> ActivateAsync(
@@ -104,7 +152,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
             {
                 (tx, sqliteTx, openedConnection) = await BeginActivationTransactionAsync(cancellationToken);
 
-                var pending = await Set.FirstOrDefaultAsync(c => c.Id == challengeId, cancellationToken);
+                var pending = await Set.AsTracking().FirstOrDefaultAsync(c => c.Id == challengeId, cancellationToken);
                 if (pending is null || pending.Status != EmailOtpChallengeStatus.PendingDelivery)
                 {
                     await tx.RollbackAsync(cancellationToken);
@@ -130,31 +178,49 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                     pending.Status = EmailOtpChallengeStatus.Expired;
                     pending.UpdatedAt = now;
                     pending.RowVersion = NewToken();
-                    await _db.SaveChangesAsync(cancellationToken);
+                    await SaveAsync(pending, cancellationToken);
                     await tx.CommitAsync(cancellationToken);
                     throw new EmailOtpConcurrencyException(
                         "Challenge could not be activated: its pending-delivery deadline has passed. Request a new code.");
                 }
 
+                // Matched with the database's own comparison on purpose: the unique index uses the same one, so a
+                // row it considers equal has to give up the slot even if its email differs ordinally. Refusing
+                // instead would let whoever holds such a row block the slot after the mail has been sent. The two
+                // never verify each other — VerifyAsync compares ordinally.
                 var existing = await Set
+                    .AsTracking()
                     .Where(c => c.Email == pending.Email
                              && c.Purpose == pending.Purpose
                              && c.Status == EmailOtpChallengeStatus.Active)
                     .ToListAsync(cancellationToken);
+
+                // Not tracked while an old row is saved, so that the consumer's hooks for that save cannot change it.
+                if (existing.Count > 0)
+                    Detach(pending);
                 foreach (var c in existing)
                 {
                     c.Status = EmailOtpChallengeStatus.Superseded;
                     c.UpdatedAt = now;
                     c.RowVersion = NewToken();
+                    await SaveAsync(c, cancellationToken);
                 }
+
                 if (existing.Count > 0)
-                    await _db.SaveChangesAsync(cancellationToken);
+                {
+                    // Loaded again rather than attached: the consumer's model may hold values the entity does not
+                    // (e.g. a shadow concurrency token). The new load also brings the current RowVersion, so a row
+                    // that ended in the meantime is only recognized by its status.
+                    pending = await Set.AsTracking().FirstOrDefaultAsync(c => c.Id == challengeId, cancellationToken);
+                    if (pending is null || pending.Status != EmailOtpChallengeStatus.PendingDelivery)
+                        throw new DbUpdateConcurrencyException("The challenge was changed by another operation.");
+                }
 
                 pending.Status = EmailOtpChallengeStatus.Active;
                 pending.UpdatedAt = now;
                 pending.ExpiresAt = now + lifetime;
                 pending.RowVersion = NewToken();
-                await _db.SaveChangesAsync(cancellationToken);
+                await SaveAsync(pending, cancellationToken);
 
                 committing = true;
                 await tx.CommitAsync(cancellationToken);
@@ -214,12 +280,20 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
     private async Task<EmailOtpStoreVerificationResult?> TryVerifyAsync(
         string email, string purpose, byte[] candidateHash, int maxAttempts, CancellationToken cancellationToken)
     {
-        var c = await Set.FirstOrDefaultAsync(
+        var c = await Set.AsTracking().FirstOrDefaultAsync(
             x => x.Email == email && x.Purpose == purpose && x.Status == EmailOtpChallengeStatus.Active,
             cancellationToken);
 
         if (c is null)
             return new EmailOtpStoreVerificationResult(EmailOtpStoreVerificationOutcome.NotFound, 0);
+
+        // The database may consider different strings equal (case, width, ß/ss, ignorable characters). Such a
+        // row was issued to someone else's address: leave it untouched and count nothing against it.
+        if (!IsSameSlot(c.Email, c.Purpose, email, purpose))
+        {
+            Detach(c);
+            return new EmailOtpStoreVerificationResult(EmailOtpStoreVerificationOutcome.NotFound, 0);
+        }
 
         // Read the clock here, immediately before the transition, on every retry — so a request that
         // started before expiry cannot commit after it.
@@ -265,7 +339,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
         {
             try
             {
-                var c = await Set.FirstOrDefaultAsync(x => x.Id == challengeId, cancellationToken);
+                var c = await Set.AsTracking().FirstOrDefaultAsync(x => x.Id == challengeId, cancellationToken);
                 if (c is null
                     || c.Status is not (EmailOtpChallengeStatus.Active or EmailOtpChallengeStatus.PendingDelivery))
                 {
@@ -343,13 +417,11 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
     {
         try
         {
-            await _db.SaveChangesAsync(cancellationToken);
-            Detach(tracked);
+            await SaveAsync(tracked, cancellationToken);
             return true;
         }
         catch (DbUpdateConcurrencyException)
         {
-            Detach(tracked);
             return false;
         }
     }
@@ -357,6 +429,102 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
     /// <summary>Breaks the symmetry between callers that keep colliding.</summary>
     private static Task JitterAsync(CancellationToken cancellationToken)
         => Task.Delay(Random.Shared.Next(5, 30), cancellationToken);
+
+    /// <summary>
+    /// Saves a modified row whose <see cref="EmailOtpChallenge.RowVersion"/> was rotated, then stops tracking it.
+    /// Returns if the change was written, as reported by EF or, when that is unclear, by the row itself. Throws
+    /// <see cref="DbUpdateConcurrencyException"/> if another change got there first, and
+    /// <see cref="InvalidOperationException"/> if the context did not write it.
+    /// </summary>
+    private async Task SaveAsync(EmailOtpChallenge entity, CancellationToken cancellationToken)
+    {
+        var entry = _db.Entry(entity);
+
+        var version = entry.Property(c => c.RowVersion);
+
+        // A consumer's override may handle a failed save itself, reload rows or save more than once. Neither its
+        // result nor the row then shows whose change was written, but EF still reports each save. So a version that
+        // is not the one set by the store (an interceptor or the database may replace it) counts as ours only if a
+        // save that started with our change pending succeeded with it. A conflict on our row is always a conflict.
+        //
+        // Saves can be nested. One that throws while starting is not reported as ended and leaves its answer on the
+        // stack for the save around it, whose version is then not recorded. The reverse, a foreign version taken for
+        // ours, cannot happen: only the store changes the row, so our change is pending in a nested save only if it
+        // was in the outer one.
+        var pendingAtStart = new Stack<bool>();
+        byte[]? savedVersion = null;
+        var failed = false;
+        var conflicted = false;
+        void OnSaving(object? sender, SavingChangesEventArgs args) => pendingAtStart.Push(entry.State == EntityState.Modified);
+        void OnSaved(object? sender, SavedChangesEventArgs args)
+        {
+            if (pendingAtStart.TryPop(out var ours) && ours)
+                savedVersion = version.CurrentValue.AsSpan().ToArray();
+        }
+        void OnSaveFailed(object? sender, SaveChangesFailedEventArgs args)
+        {
+            pendingAtStart.TryPop(out _);
+            failed = true;
+            conflicted |= args.Exception is DbUpdateConcurrencyException ex
+                          && ex.Entries.Any(e => ReferenceEquals(e.Entity, entity));
+        }
+
+        _db.SavingChanges += OnSaving;
+        _db.SavedChanges += OnSaved;
+        _db.SaveChangesFailed += OnSaveFailed;
+        try
+        {
+            entry.DetectChanges(); // the consumer may have turned automatic detection off
+            if (entry.State != EntityState.Modified)
+                throw NotPersisted();
+            // Copies, here and above: a hook may overwrite the arrays in place.
+            var previousVersion = version.OriginalValue.AsSpan().ToArray();
+            var newVersion = version.CurrentValue.AsSpan().ToArray();
+
+            var written = await _db.SaveChangesAsync(cancellationToken);
+
+            if (conflicted)
+                throw new DbUpdateConcurrencyException("The challenge was changed by another operation.");
+
+            // The old value usually means that a hook reset the entry and so undid our change; a hook that pins the
+            // version to its old value is not told apart from that.
+            if (savedVersion.AsSpan().SequenceEqual(previousVersion))
+                savedVersion = null;
+
+            // After a failure even a save that succeeded may have been rolled back with it.
+            if (!failed && savedVersion is not null && written > 0 && entry.State == EntityState.Unchanged)
+                return;
+
+            // The consumer's override or interceptor makes the outcome unclear, so ask the database. Not
+            // cancellable: if the change was written, the caller has to learn that.
+            var storedVersion = await Set.AsNoTracking().IgnoreQueryFilters()
+                .Where(c => c.Id == entity.Id)
+                .Select(c => c.RowVersion)
+                .FirstOrDefaultAsync(CancellationToken.None);
+            if (storedVersion is not null && (storedVersion.AsSpan().SequenceEqual(newVersion)
+                    || (savedVersion is not null && storedVersion.AsSpan().SequenceEqual(savedVersion))))
+                return;
+            if (storedVersion is not null && storedVersion.AsSpan().SequenceEqual(previousVersion))
+                throw NotPersisted();
+            throw new DbUpdateConcurrencyException("The challenge was changed by another operation.");
+        }
+        finally
+        {
+            _db.SavingChanges -= OnSaving;
+            _db.SavedChanges -= OnSaved;
+            _db.SaveChangesFailed -= OnSaveFailed;
+            Detach(entity);
+        }
+    }
+
+    private static InvalidOperationException NotPersisted() => new(
+        "The email OTP change was not written by the DbContext. Check for SaveChanges overrides or interceptors " +
+        "that suppress saving or remove entries from the change tracker.");
+
+    /// <summary>Whether two slots are the same one: ordinal, whatever the database's collation says.</summary>
+    private static bool IsSameSlot(string email, string purpose, string otherEmail, string otherPurpose)
+        => string.Equals(email, otherEmail, StringComparison.Ordinal)
+           && string.Equals(purpose, otherPurpose, StringComparison.Ordinal);
 
     /// <summary>
     /// Whether a verify/invalidate step that lost a deadlock may simply run again. Not inside a caller's

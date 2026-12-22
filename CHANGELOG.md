@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-22
+
+**Update every instance.** You are fully protected once all of them run 0.2.1 and the codes issued before that have expired (10 minutes by default). Until then, a code that was already used on an older instance may work once more. No migration is needed. To avoid the wait, see [Upgrading](README.md#upgrading-from-020-or-earlier).
+
+### Security
+
+Both problems affect `Zolab.EmailOtp.EntityFramework` 0.1.0 and 0.2.0.
+
+- A code could be accepted for a different email address or purpose if the database treats the two as equal, as common case-insensitive SQL Server collations do for some characters, or if a non-Unicode column changed the address when it was saved. Email and purpose are now compared exactly, and no code is issued if the database stored either of them differently. ([GHSA-hgm5-gp5g-69qq](https://github.com/z0rimo/EmailOtp/security/advisories/GHSA-hgm5-gp5g-69qq))
+- The attempt limit and single use were not enforced if the `DbContext` verifying a code did not track changes: `NoTracking`, `NoTrackingWithIdentityResolution`, or `AutoDetectChangesEnabled = false`. The same could happen with the default settings, when requests for the same code ran at the same time, if a `SaveChangesAsync` override handled concurrency conflicts itself by reloading the rows and saving again, or by swallowing the exception. ([GHSA-q6h6-3x48-gv29](https://github.com/z0rimo/EmailOtp/security/advisories/GHSA-q6h6-3x48-gv29))
+
 ### Added
 
 - [Security policy](SECURITY.md) with a private way to report vulnerabilities. ([#2](https://github.com/z0rimo/EmailOtp/pull/2))
@@ -15,10 +26,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- On a case-insensitive database, verification now returns `NotFound` if the casing of the purpose differs from the request, or if the casing of the email differs and it is not lower-cased during normalization (`NormalizeEmailToLowerInvariant` set to `false`, or your own normalizer).
+- `RequestAsync` throws `ArgumentException`, before sending the mail, if the email or purpose comes back from the database changed. This affects non-Unicode columns such as `varchar`, fixed-length columns, and value converters that change the value.
+- `RequestAsync` reads the new row back before sending the mail: one more query than before, or two more when it replaces an active code. EmailOtp must read from the primary database; with a read replica that lags behind, `RequestAsync` can throw `InvalidOperationException` and send no mail.
+- `RequestAsync` and `VerifyAsync` throw `InvalidOperationException` if they find that the `DbContext` did not write their change, instead of reporting success.
+- If you implement `IEmailOtpStore` yourself: `VerifyAsync` must compare email and purpose exactly, and `CreatePendingAsync` must throw if it cannot store them exactly as given.
 - Source Link now comes from the .NET SDK instead of a package. Package dependencies are unchanged. ([#1](https://github.com/z0rimo/EmailOtp/pull/1))
 
 ### Fixed
 
+- Codes work if the `DbContext` does not track changes. Before, they were mailed but never activated.
 - The README install commands use the real package IDs, `Zolab.EmailOtp` and `Zolab.EmailOtp.EntityFramework`. The README inside the 0.2.0 packages still shows the wrong ones. ([#3](https://github.com/z0rimo/EmailOtp/pull/3))
 - A clean clone restores and builds again; a build-time dependency with a known vulnerability had made restore fail. ([#1](https://github.com/z0rimo/EmailOtp/pull/1))
 - Concurrent requests for the same address no longer fail with a raw database error on SQL Server sessions in languages other than English, and a verification chosen as a deadlock victim is retried and counted once. ([#13](https://github.com/z0rimo/EmailOtp/pull/13))
@@ -34,6 +51,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 First published version, for `net8.0`: emailed one-time codes with a storage-agnostic core and an EF Core store.
 
-[Unreleased]: https://github.com/z0rimo/EmailOtp/compare/v0.2.0...main
+[Unreleased]: https://github.com/z0rimo/EmailOtp/compare/v0.2.1...main
+[0.2.1]: https://www.nuget.org/packages/Zolab.EmailOtp/0.2.1
 [0.2.0]: https://www.nuget.org/packages/Zolab.EmailOtp/0.2.0
 [0.1.0]: https://www.nuget.org/packages/Zolab.EmailOtp/0.1.0

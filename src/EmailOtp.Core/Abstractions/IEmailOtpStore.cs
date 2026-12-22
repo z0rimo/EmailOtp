@@ -8,6 +8,9 @@ namespace EmailOtp;
 /// <para>Implementations must be linearizable under concurrency:</para>
 /// <list type="bullet">
 ///   <item>at most one active challenge per (email, purpose);</item>
+///   <item><see cref="VerifyAsync"/> matches email and purpose <b>ordinally</b>: a lookup that also returns rows
+///   the database merely considers equal (case-, width- or accent-insensitive collations) must reject them as
+///   not found, without counting an attempt;</item>
 ///   <item><see cref="VerifyAsync"/> atomically checks active state, expiry and the candidate hash, then
 ///   consumes (on match) or increments/locks (on mismatch) in a single linearizable step — so the attempt
 ///   cap bounds the number of guesses even under parallel requests;</item>
@@ -22,7 +25,8 @@ public interface IEmailOtpStore
     /// <summary>
     /// Persists <paramref name="challenge"/> in a not-yet-delivered (non-verifiable) state, without touching
     /// the current active challenge. First half of crash-safe issuance: deliver the code, then call
-    /// <see cref="ActivateAsync"/>.
+    /// <see cref="ActivateAsync"/>. Must throw if the email or purpose cannot be stored exactly as given: the code
+    /// is mailed to the given address, so a row holding another one would verify the wrong address.
     /// </summary>
     Task CreatePendingAsync(EmailOtpPendingChallenge challenge, CancellationToken cancellationToken = default);
 

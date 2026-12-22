@@ -18,7 +18,7 @@ Please leave out real email addresses, codes, connection strings and the value o
 
 ## Supported versions
 
-`0.2.0` is the latest published version. Security fixes are released as a new package version; published packages are never changed in place. Fixes are not backported to `0.1.x`.
+Only the latest published version gets security fixes. They are released as a new package version; published packages are never changed in place. Fixes are not backported to earlier versions.
 
 ## Scope
 
