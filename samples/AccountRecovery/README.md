@@ -51,7 +51,7 @@ ending. They have no lockout, no attempt limit per account and no multi-factor s
 |---|---|
 | Issues the code and hands it to your sender | Looks up the account and decides whether to request a code |
 | Stores only a hash of the code | Gives the same answer whether or not the account exists |
-| Verifies it once, within its lifetime | Limits requests and attempts per address and per client |
+| Verifies it once, within its lifetime | Limits code requests per address, and requests and attempts per client |
 | Limits wrong guesses for one code | Hashes the password (`PasswordHasher<T>` here) |
 | | Ends older sessions (the security stamp here) |
 | | Keeps codes, passwords and addresses out of its logs |
