@@ -13,7 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.2.1] - 2026-12-22
 
-**Update every instance.** You are fully protected once all of them run 0.2.1 and the codes issued before that have expired (10 minutes by default). Until then, a code that was already used on an older instance may work once more. No migration is needed. To avoid the wait, see [Upgrading](README.md#upgrading-from-020-or-earlier).
+**Update every instance.** You are fully protected once all of them run 0.2.1 and the codes issued before that have expired (10 minutes by default). Until then, a code that was already used on an older instance may work once more. No migration is needed. To avoid the wait, see [Upgrading](docs/upgrading.md#from-020-or-earlier).
 
 ### Security
 

@@ -1,8 +1,8 @@
 # Documentation
 
-EmailOtp issues, stores and verifies one-time codes sent by email, for ASP.NET Core and EF Core. New here? Read [Why](../README.md#why) to see whether it fits, then follow the [Quickstart](../README.md#quickstart-aspnet-core--ef-core).
+EmailOtp issues, stores and verifies one-time codes sent by email, for ASP.NET Core and EF Core. New here? Read [Why](design.md#why-not-aspnet-core-identity-or-your-own-code) to see whether it fits, then follow the [Quickstart](../README.md#quickstart-aspnet-core--ef-core).
 
-The README is also available in [Korean](../README.ko.md).
+The [README](../README.ko.md) and the guides ([design](ko/design.md), [usage](ko/usage.md), [providers](ko/providers.md), [extending](ko/extending.md), [upgrading](ko/upgrading.md)) are also available in Korean.
 
 ## Use the library
 
@@ -12,11 +12,11 @@ The README is also available in [Korean](../README.ko.md).
 | Installation | [Install](../README.md#install): package IDs, their namespaces, and the EF Core provider |
 | Supported frameworks | .NET 8, 9 and 10. See [Install](../README.md#install) |
 | Configuration | [`EmailOtpOptions`](../README.md#configuration-emailotpoptions): defaults and allowed ranges |
-| Core features | [Model](../README.md#model): the life of a code. [Purpose](../README.md#purpose-multi-use): separate codes for each flow |
-| Entity Framework integration | [Quickstart](../README.md#quickstart-aspnet-core--ef-core) for the mapping, [Providers & storage notes](../README.md#providers--storage-notes) for indexes, concurrency and cleanup |
-| Transactions | [Transactions](../README.md#transactions): where to call EmailOtp when you use your own |
+| Core features | [Model](design.md#model): the life of a code. [Purpose](../README.md#purpose-multi-use): separate codes for each flow |
+| Entity Framework integration | [Quickstart](../README.md#quickstart-aspnet-core--ef-core) for the mapping, [Providers & storage notes](providers.md) for indexes, concurrency and cleanup |
+| Transactions | [Transactions](usage.md#transactions): where to call EmailOtp when you use your own |
 | Usage examples | [Samples](../samples/README.md): a minimal API with SQLite and rate limits |
-| Extending | [Extensibility](../README.md#extensibility): replace the store, sender, hasher, code generator or normalizer |
+| Extending | [Extensibility](extending.md): replace the store, sender, hasher, code generator or normalizer |
 
 ## API reference
 
@@ -35,20 +35,20 @@ CI on the `main` branch runs the [integration tests](../tests/EmailOtp.Integrati
 | Database | Tested version |
 |---|---|
 | SQL Server | 2022, with `READ_COMMITTED_SNAPSHOT` off and on |
-| PostgreSQL | 17, with a [PostgreSQL index filter](../README.md#providers--storage-notes) |
+| PostgreSQL | 17, with a [PostgreSQL index filter](providers.md) |
 | SQLite | The version bundled with the test project |
 
-Other databases and versions are not tested. [Retrying execution strategies](../README.md#providers--storage-notes) such as `EnableRetryOnFailure` work from version 0.2.1.
+Other databases and versions are not tested. [Retrying execution strategies](providers.md) such as `EnableRetryOnFailure` work from version 0.2.1.
 
 ## Security
 
-- [Security model](../README.md#security): how codes are stored and limited, and what your application must do, such as rate limiting
+- [Security model](design.md#security): how codes are stored and limited, and what your application must do, such as rate limiting
 - [Security policy](../SECURITY.md): how to report a vulnerability, and which versions get fixes
 
 ## Troubleshooting
 
-- [Exceptions to handle](../README.md#exceptions-to-handle): what `RequestAsync` and `VerifyAsync` throw, and when
-- [Providers & storage notes](../README.md#providers--storage-notes): retrying strategies, column types, read replicas, `SaveChanges` overrides, and index support
+- [Exceptions to handle](usage.md#exceptions-to-handle): what `RequestAsync` and `VerifyAsync` throw, and when
+- [Providers & storage notes](providers.md): retrying strategies, column types, read replicas, `SaveChanges` overrides, and index support
 
 ## Testing
 
@@ -63,6 +63,6 @@ Other databases and versions are not tested. [Retrying execution strategies](../
 
 ## Release history
 
-- [Upgrading](../README.md#upgrading-from-020-or-earlier): what to do when you move from 0.2.0 or earlier
+- [Upgrading](upgrading.md#from-020-or-earlier): what to do when you move from 0.2.0 or earlier
 - [Changelog](../CHANGELOG.md): what changed in each version, and what is merged but not released
 - [GitHub Releases](https://github.com/z0rimo/EmailOtp/releases)

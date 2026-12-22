@@ -35,4 +35,4 @@ If your change needs to break either one, open an issue first so we can agree on
 
 - **[docs/INDEX.md](docs/INDEX.md)**: update it when you add, change or remove a document, a sample, a public feature, or a database or framework that the tests cover. If it needs no update, say so in the pull request.
 - **[CHANGELOG.md](CHANGELOG.md)**: add one line under `Unreleased` for a change that users should know about.
-- **README**: `README.md` and `README.ko.md` have the same content. If you cannot write Korean, update the English one and mention it in the pull request.
+- **README and guides**: `README.md` and `README.ko.md` have the same content, and so do the guides in `docs/` and `docs/ko/`. Keep the README short and put details in the guides. If you cannot write Korean, update the English one and mention it in the pull request.
