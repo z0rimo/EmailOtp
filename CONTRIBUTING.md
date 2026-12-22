@@ -6,7 +6,7 @@ Bug reports, fixes and documentation improvements are welcome. For a new feature
 
 ## Build and test
 
-You need the .NET 10 SDK, plus the .NET 8 and 9 runtimes: every target framework is tested on its own runtime. Run these from the repository root:
+You need a .NET 10 SDK, version 10.0.400 or later ([global.json](global.json) selects it even when a newer major version is installed), plus the .NET 8 and 9 runtimes: every target framework is tested on its own runtime. Run these from the repository root:
 
 ```bash
 dotnet build
