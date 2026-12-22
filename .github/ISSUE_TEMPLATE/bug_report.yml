@@ -1,0 +1,38 @@
+name: Bug report
+description: Something does not work as the documentation says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security problem?** Do not report it here. Use [Report a vulnerability](https://github.com/z0rimo/EmailOtp/security/advisories/new) instead.
+
+        Leave out real email addresses, codes, connection strings and the value of `EmailOtpOptions.Secret`.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Include the exception and stack trace if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps or code to reproduce
+      description: The smallest code or steps that show the problem.
+    validations:
+      required: true
+  - type: input
+    id: package-version
+    attributes:
+      label: Package version
+      placeholder: Zolab.EmailOtp 0.2.1, Zolab.EmailOtp.EntityFramework 0.2.1
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: .NET, EF Core and database
+      placeholder: net10.0, EF Core 10.0, SQL Server 2022 with EnableRetryOnFailure
+    validations:
+      required: true
