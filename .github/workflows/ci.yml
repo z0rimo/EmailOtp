@@ -22,6 +22,9 @@ jobs:
             8.0.x
             9.0.x
             10.0.x
+      # global.json picks the SDK; print it, since an installed SDK is not always the one used.
+      - name: Show the SDK in use
+        run: dotnet --version
 
       - name: Restore
         run: dotnet restore
@@ -47,6 +50,9 @@ jobs:
             8.0.x
             9.0.x
             10.0.x
+      # global.json picks the SDK; print it, since an installed SDK is not always the one used.
+      - name: Show the SDK in use
+        run: dotnet --version
 
       - name: Restore
         run: dotnet restore
@@ -90,6 +96,9 @@ jobs:
             8.0.x
             9.0.x
             10.0.x
+      # global.json picks the SDK; print it, since an installed SDK is not always the one used.
+      - name: Show the SDK in use
+        run: dotnet --version
 
       - name: Test on SQL Server, PostgreSQL and SQLite
         run: dotnet test tests/EmailOtp.IntegrationTests -c Release --logger "console;verbosity=detailed"
@@ -102,6 +111,9 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      # global.json picks the SDK; print it, since an installed SDK is not always the one used.
+      - name: Show the SDK in use
+        run: dotnet --version
 
       - name: Test the samples
         run: dotnet test samples/Samples.slnx -c Release
