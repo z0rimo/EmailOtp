@@ -68,7 +68,16 @@ internal sealed class EmailOtpService : IEmailOtpService
         }
         catch
         {
-            await _store.InvalidateAsync(challengeId, EmailOtpStoreInvalidationReason.DeliveryFailed, CancellationToken.None);
+            // The caller needs the delivery error. If marking the code fails as well, that failure is dropped: the
+            // code was never activated, so it cannot be verified, and it expires at its delivery deadline.
+            try
+            {
+                await _store.InvalidateAsync(challengeId, EmailOtpStoreInvalidationReason.DeliveryFailed, CancellationToken.None);
+            }
+            catch
+            {
+            }
+
             throw;
         }
 

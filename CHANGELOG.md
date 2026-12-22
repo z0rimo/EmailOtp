@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- If sending the code fails and marking it as undelivered fails as well, `RequestAsync` now throws the sending error instead of the database error. The code is never activated either way.
+- EmailOtp no longer stops tracking `EmailOtpChallenge` rows that your own code loaded into the same `DbContext` when it replaces an active code. It only stops tracking the rows it loaded itself.
+
 ## [0.2.1] - 2026-12-22
 
 **Update every instance.** You are fully protected once all of them run 0.2.1 and the codes issued before that have expired (10 minutes by default). Until then, a code that was already used on an older instance may work once more. No migration is needed. To avoid the wait, see [Upgrading](README.md#upgrading-from-020-or-earlier).

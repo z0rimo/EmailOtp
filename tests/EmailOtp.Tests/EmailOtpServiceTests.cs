@@ -183,6 +183,66 @@ public class EmailOtpServiceTests
         Assert.Single(h.Store.All(), c => c.Status == TestChallengeStatus.DeliveryFailed);
     }
 
+    /// <summary>Delegates to the in-memory store, except that invalidation always fails.</summary>
+    private sealed class FailingInvalidationStore(IEmailOtpStore inner) : IEmailOtpStore
+    {
+        public Task CreatePendingAsync(EmailOtpPendingChallenge challenge, CancellationToken cancellationToken = default)
+            => inner.CreatePendingAsync(challenge, cancellationToken);
+        public Task<EmailOtpActivationResult> ActivateAsync(Guid challengeId, TimeSpan lifetime, CancellationToken cancellationToken = default)
+            => inner.ActivateAsync(challengeId, lifetime, cancellationToken);
+        public Task<EmailOtpStoreVerificationResult> VerifyAsync(
+            string email, string purpose, byte[] candidateHash, int maxAttempts, CancellationToken cancellationToken = default)
+            => inner.VerifyAsync(email, purpose, candidateHash, maxAttempts, cancellationToken);
+        public Task InvalidateAsync(Guid challengeId, EmailOtpStoreInvalidationReason reason, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("simulated invalidation failure");
+        public Task<int> PurgeExpiredAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
+            => inner.PurgeExpiredAsync(now, cancellationToken);
+    }
+
+    [Fact]
+    public async Task Delivery_failure_propagates_even_if_invalidation_fails()
+    {
+        var options = new EmailOtpOptions { Secret = Pepper };
+        var clock = new TestTimeProvider(T0);
+        var store = new InMemoryEmailOtpStore(clock);
+        var sender = new CapturingEmailOtpSender();
+        var failing = new CallbackThenThrowEmailOtpSender(() => Task.CompletedTask);
+        EmailOtpService Service(IEmailOtpSender s) => new(
+            Options.Create(options), new FailingInvalidationStore(store), new SequenceEmailOtpCodeGenerator("123456"),
+            new HmacEmailOtpHasher(Options.Create(options)), s, new DefaultEmailOtpEmailNormalizer(Options.Create(options)),
+            clock);
+
+        await Assert.ThrowsAsync<ThrowingEmailOtpSender.DeliveryException>(
+            () => Service(failing).RequestAsync("user@example.com"));
+
+        // The code was never activated, so it does not verify.
+        Assert.DoesNotContain(store.All(), c => c.Status == TestChallengeStatus.Active);
+        var result = await Service(sender).VerifyAsync("user@example.com", "123456");
+        Assert.Equal(EmailOtpFailureReason.NotFound, result.FailureReason);
+    }
+
+    [Fact]
+    public async Task Cancelled_delivery_propagates_even_if_invalidation_fails()
+    {
+        var options = new EmailOtpOptions { Secret = Pepper };
+        var clock = new TestTimeProvider(T0);
+        var store = new InMemoryEmailOtpStore(clock);
+        using var cts = new CancellationTokenSource();
+        var cancelling = new CallbackThenThrowEmailOtpSender(() =>
+        {
+            cts.Cancel();
+            cts.Token.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        });
+        var service = new EmailOtpService(
+            Options.Create(options), new FailingInvalidationStore(store), new SequenceEmailOtpCodeGenerator("123456"),
+            new HmacEmailOtpHasher(Options.Create(options)), cancelling, new DefaultEmailOtpEmailNormalizer(Options.Create(options)),
+            clock);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => service.RequestAsync("user@example.com", cancellationToken: cts.Token));
+        Assert.DoesNotContain(store.All(), c => c.Status == TestChallengeStatus.Active);
+    }
+
     [Fact]
     public async Task Request_after_delivery_failure_can_create_new_active_challenge()
     {
