@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using EmailOtp;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using MinimalApi;
@@ -123,6 +125,31 @@ public sealed class OtpFlowTests : IDisposable
     [Fact]
     public async Task Codes_are_not_exposed_outside_development() =>
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/dev/outbox")).StatusCode);
+
+    [Fact]
+    public async Task Persistent_conflicts_return_503()
+    {
+        using var app = CreateApp("sample-test-pepper-0123456789abcdef")
+            .WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddScoped<IEmailOtpService, ConflictingOtpService>()));
+        using var client = app.CreateClient();
+
+        var request = await client.PostAsJsonAsync("/auth/request-code", new { email = Email });
+        var verify = await client.PostAsJsonAsync("/auth/verify-code", new { email = Email, code = "000000" });
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, request.StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, verify.StatusCode);
+    }
+
+    private sealed class ConflictingOtpService : IEmailOtpService
+    {
+        public Task<EmailOtpRequestResult> RequestAsync(
+            string email, string purpose = EmailOtpPurposes.Login, CancellationToken cancellationToken = default) =>
+            throw new EmailOtpConcurrencyException("conflict");
+
+        public Task<EmailOtpVerifyResult> VerifyAsync(
+            string email, string code, string purpose = EmailOtpPurposes.Login, CancellationToken cancellationToken = default) =>
+            throw new EmailOtpConcurrencyException("conflict");
+    }
 
     [Fact]
     public void Missing_pepper_stops_the_application_at_startup()

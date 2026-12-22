@@ -4,7 +4,7 @@ These projects use the **published** packages from nuget.org, the way your appli
 
 | Sample | Shows |
 |--------|-------|
-| [`MinimalApi`](MinimalApi) | Emailed sign-in codes in a minimal API with SQLite: registration, generic failure responses, and rate limits per address and per client |
+| [`MinimalApi`](MinimalApi) | Emailed sign-in codes in a minimal API with SQLite: registration, generic failure responses, rate limits per address and per client, and 503 for transient conflicts |
 
 ## Run `MinimalApi`
 
