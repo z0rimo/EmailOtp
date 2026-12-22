@@ -59,6 +59,10 @@ auth.MapPost("/request-code", async (
     {
         return Results.BadRequest("Enter a valid email address.");
     }
+    catch (EmailOtpConcurrencyException)
+    {
+        return TryAgainLater();
+    }
 
     return Results.Ok();
 });
@@ -78,6 +82,11 @@ auth.MapPost("/verify-code", async (VerifyCode body, IEmailOtpService otp, Cance
     {
         // Malformed email: same answer as a wrong code.
     }
+    catch (EmailOtpConcurrencyException)
+    {
+        // Transient, not a wrong code: the user can submit the same code again.
+        return TryAgainLater();
+    }
 
     // One answer for every failure: don't return FailureReason or RemainingAttempts.
     return Results.BadRequest("Invalid or expired code.");
@@ -88,6 +97,10 @@ if (app.Environment.IsDevelopment())
     app.MapGet("/dev/outbox", (Outbox outbox) => outbox.Messages);
 
 app.Run();
+
+// Transient: a conflict with concurrent requests persisted after the built-in retries, or the mail took longer than
+// the code's lifetime to send. Nothing is wrong with the input, so retrying is the right answer.
+static IResult TryAgainLater() => Results.Problem("Try again in a moment.", statusCode: StatusCodes.Status503ServiceUnavailable);
 
 // JSON bodies, not query strings: URLs end up in access logs.
 public sealed record RequestCode(string Email);
