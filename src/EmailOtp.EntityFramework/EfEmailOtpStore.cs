@@ -175,10 +175,8 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
 
                 pendingExpiry.Value = pending.ExpiresAt;
 
-                // On SQLite (BEGIN IMMEDIATE) we hold write ownership, so this clock read and the commit below
-                // happen with no further lock waiting — the delivery deadline is evaluated effectively at write
-                // time. (On other providers, e.g. SQL Server READ COMMITTED, later reads/writes may still block;
-                // that path's deadline timing is unverified — see the SQL Server pre-alpha checklist item.)
+                // First deadline check. The saves below may still wait for locks (not on SQLite, where BEGIN IMMEDIATE
+                // already holds write ownership), so the deadline is checked again right before the commit.
                 var now = _clock.GetUtcNow();
                 if (now >= pending.ExpiresAt)
                 {
