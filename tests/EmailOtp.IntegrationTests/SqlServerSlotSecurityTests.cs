@@ -261,7 +261,9 @@ public class SqlServerSlotSecurityTests
         public async ValueTask DisposeAsync()
         {
             await _services.DisposeAsync();
-            await ExecuteAsync(_server, $"ALTER DATABASE [{_name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{_name}]");
+            await using (var connection = new SqlConnection(ConnectionString))
+                SqlConnection.ClearPool(connection);
+            await Databases.SqlServerDatabase.DropAsync(_server, _name);
         }
 
         private async Task<T> UseAsync<T>(Func<IEmailOtpService, Task<T>> action)
