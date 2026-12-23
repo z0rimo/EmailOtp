@@ -8,18 +8,54 @@ public interface IEmailOtpService
 {
     /// <summary>
     /// Issues a code for <paramref name="email"/> and delivers it. Any existing active challenge for the
-    /// same (email, purpose) is superseded. If delivery fails, the new challenge is invalidated and the
-    /// delivery exception propagates to the caller. Throws <see cref="ArgumentException"/> on invalid input.
+    /// same (email, purpose) is superseded once the new code has been delivered. If delivery fails, the new
+    /// challenge is invalidated and the delivery exception propagates to the caller unchanged; the previous
+    /// active code stays valid.
     /// </summary>
+    /// <param name="email">The address to send the code to. It is normalized before use; see <see cref="IEmailOtpEmailNormalizer"/>.</param>
+    /// <param name="purpose">Separates codes for different flows. Trimmed, then compared exactly (case-sensitive).</param>
+    /// <param name="cancellationToken">Observed until the code has been delivered; activation afterwards is not cancelled.</param>
+    /// <returns>The normalized email, the purpose and when the new code expires.</returns>
+    /// <exception cref="ArgumentException">
+    /// After normalization the email is empty, has no <c>@</c>, or is longer than <see cref="EmailOtpOptions.MaxEmailLength"/>;
+    /// or the purpose is empty or longer than <see cref="EmailOtpOptions.MaxPurposeLength"/>. Nothing is stored or sent.
+    /// The Entity Framework store also throws it, before sending, if the email or purpose comes back from the
+    /// database changed (for example a non-Unicode column).
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// Entity Framework store: the <c>DbContext</c> did not write the new code, or the new row could not be read back
+    /// (for example from a read replica that lags behind). No mail is sent. Retrying does not help; fix the configuration.
+    /// </exception>
+    /// <exception cref="EmailOtpConcurrencyException">
+    /// A conflict persisted after the built-in retries, or delivery finished after the code's delivery deadline. The
+    /// mail may already have been sent, but that code is not activated; the current active code stays. Ask the user to
+    /// try again.
+    /// </exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled before delivery finished.</exception>
     Task<EmailOtpRequestResult> RequestAsync(
         string email,
         string purpose = EmailOtpPurposes.Login,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Verifies <paramref name="code"/>. Returns an <see cref="EmailOtpVerifyResult"/> rather than throwing.
+    /// Verifies <paramref name="code"/>. A wrong, expired, used or locked code is reported in the returned
+    /// <see cref="EmailOtpVerifyResult"/>, not thrown; invalid input, storage problems and unresolved conflicts throw.
     /// On success the code is consumed atomically and cannot be reused.
     /// </summary>
+    /// <param name="email">The address the code was sent to. It is normalized the same way as in <see cref="RequestAsync"/>.</param>
+    /// <param name="code">What the user typed. An empty or overlong value is a mismatch that does not count as an attempt.</param>
+    /// <param name="purpose">Must match the purpose of the request exactly after trimming.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <exception cref="ArgumentException">
+    /// After normalization the email is empty, has no <c>@</c>, or is longer than <see cref="EmailOtpOptions.MaxEmailLength"/>;
+    /// or the purpose is empty or longer than <see cref="EmailOtpOptions.MaxPurposeLength"/>.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The configured <see cref="IEmailOtpHasher"/> returned a null, empty or too long hash; or, with the Entity Framework
+    /// store, the <c>DbContext</c> did not write the change. Retrying does not help; fix the configuration.
+    /// </exception>
+    /// <exception cref="EmailOtpConcurrencyException">A conflict persisted after the built-in retries. Ask the user to try again.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     Task<EmailOtpVerifyResult> VerifyAsync(
         string email,
         string code,
