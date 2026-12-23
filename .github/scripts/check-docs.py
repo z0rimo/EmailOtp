@@ -107,7 +107,10 @@ def inline_link_targets(line):
     """Destinations of inline links and images, `[text](destination "title")`. A destination may be written in
     angle brackets, or bare with balanced parentheses, as CommonMark allows."""
     targets = []
+    line = line.replace("\\\\", "\0\0").replace("\\[", "\0\0").replace("\\]", "\0\0")  # escaped text, same length
     for start in LINK_START.finditer(line):
+        if "[" not in line[:start.start()]:
+            continue
         i = start.end()
         if line.startswith("<", i):
             end = line.find(">", i)
