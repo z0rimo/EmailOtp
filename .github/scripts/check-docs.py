@@ -24,8 +24,9 @@ problems = []
 
 
 def version_tuple(text):
-    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?", text)
-    return tuple(int(part) for part in match.groups()) if match else None
+    """NuGet version as (major, minor, patch, revision). A pre-release label and build metadata are ignored."""
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", text)
+    return tuple(int(part or 0) for part in match.groups()) if match else None
 
 
 def property_value(path, name):
@@ -55,7 +56,7 @@ def check_version(where, package, version):
                 problems.append(f"{where}: {package} has a version that cannot be read: {version}")
             return
         numbers = [int(n) if n != "*" else 0 for n in lowest.group(1).split(".")]
-        parsed = tuple((numbers + [0, 0, 0])[:3])
+        parsed = tuple((numbers + [0, 0, 0, 0])[:4])
     if parsed > version_tuple(repo_version):
         problems.append(f"{where}: {package} {version} is newer than the repository version {repo_version}")
 
@@ -170,7 +171,9 @@ def markdown_lines(path):
         line = QUOTE.sub("", raw)
         if fence:
             match = (LIST_FENCE if fence_in_list else FENCE).match(line)
-            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence):
+            # A closing fence has nothing after it; ```text inside a ```markdown block is content.
+            if (match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence)
+                    and not line[match.end():].strip()):
                 fence = None
             yield number, line, line, True
             continue
