@@ -63,7 +63,7 @@ Other databases and versions are not tested. [Retrying execution strategies](pro
 
 ## Release history
 
-- [Upgrading](upgrading.md#from-020-or-earlier): what to do when you move from 0.2.0 or earlier
+- [Upgrading](upgrading.md): what to do when you move from 0.2.1, or from 0.2.0 or earlier
 - [Changelog](../CHANGELOG.md): what changed in each version, and what is merged but not released
 - [GitHub Releases](https://github.com/z0rimo/EmailOtp/releases)
 - [Release check](../.github/workflows/release-check.yml): run by hand after a release; installs the published version from nuget.org on each target framework and checks that the symbol server has its PDBs
