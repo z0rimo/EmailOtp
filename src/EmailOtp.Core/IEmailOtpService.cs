@@ -18,20 +18,28 @@ public interface IEmailOtpService
     /// <returns>The normalized email, the purpose and when the new code expires.</returns>
     /// <exception cref="ArgumentException">
     /// After normalization the email is empty, has no <c>@</c>, or is longer than <see cref="EmailOtpOptions.MaxEmailLength"/>;
-    /// or the purpose is empty or longer than <see cref="EmailOtpOptions.MaxPurposeLength"/>. Nothing is stored or sent.
-    /// The Entity Framework store also throws it, before sending, if the email or purpose comes back from the
-    /// database changed (for example a non-Unicode column).
+    /// or the purpose is empty or longer than <see cref="EmailOtpOptions.MaxPurposeLength"/>; or a custom
+    /// <see cref="IEmailOtpHasher"/> returned a null, empty or too long hash (<see cref="ArgumentNullException"/> for null).
+    /// Nothing is stored or sent. The Entity Framework store also throws it, before sending, if the email or purpose
+    /// comes back from the database changed (for example a non-Unicode column).
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// Entity Framework store: the <c>DbContext</c> did not write the new code, or the new row could not be read back
-    /// (for example from a read replica that lags behind). No mail is sent. Retrying does not help; fix the configuration.
+    /// Entity Framework store: the <c>DbContext</c> did not write a change, or the new row could not be read back (for
+    /// example from a read replica that lags behind). While the code is being created, no mail is sent; while it is
+    /// being activated after delivery, the mail was sent but the code is not active. Retrying does not help; fix the
+    /// configuration.
     /// </exception>
     /// <exception cref="EmailOtpConcurrencyException">
     /// A conflict persisted after the built-in retries, or delivery finished after the code's delivery deadline. The
-    /// mail may already have been sent, but that code is not activated; the current active code stays. Ask the user to
+    /// mail may already have been sent, but that code is not activated; the code that is active stays. Ask the user to
     /// try again.
     /// </exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled before delivery finished.</exception>
+    /// <remarks>
+    /// Database errors other than conflicts (for example a timeout or a dropped connection) propagate unchanged. If one
+    /// happens while the code is activated after delivery, the mail was sent but the code is not active; the code that
+    /// is active stays.
+    /// </remarks>
     Task<EmailOtpRequestResult> RequestAsync(
         string email,
         string purpose = EmailOtpPurposes.Login,
@@ -56,6 +64,7 @@ public interface IEmailOtpService
     /// </exception>
     /// <exception cref="EmailOtpConcurrencyException">A conflict persisted after the built-in retries. Ask the user to try again.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    /// <remarks>Database errors other than conflicts (for example a timeout or a dropped connection) propagate unchanged.</remarks>
     Task<EmailOtpVerifyResult> VerifyAsync(
         string email,
         string code,
