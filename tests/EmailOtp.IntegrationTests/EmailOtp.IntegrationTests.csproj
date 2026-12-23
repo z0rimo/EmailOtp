@@ -20,6 +20,10 @@
   <ItemGroup>
     <None Update="Compatibility/Baseline-*/*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Tests of behavior added after 0.2.2 check what a published package does instead. -->
+  <PropertyGroup Condition="'$(TestPublishedVersion)' != ''">
+    <DefineConstants>$(DefineConstants);PUBLISHED_PACKAGE</DefineConstants>
+  </PropertyGroup>
   <ItemGroup Condition="'$(TestPublishedVersion)' == ''">
     <ProjectReference Include="..\..\src\EmailOtp.EntityFramework\EmailOtp.EntityFramework.csproj" />
   </ItemGroup>

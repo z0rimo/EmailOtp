@@ -3,6 +3,11 @@ using EmailOtp.IntegrationTests.Databases;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
+#if PUBLISHED_PACKAGE
+using ActivationRefused = EmailOtp.EmailOtpConcurrencyException; // 0.2.2 and earlier throw the base type
+#else
+using ActivationRefused = EmailOtp.EmailOtpActivationException;
+#endif
 
 namespace EmailOtp.IntegrationTests;
 
@@ -179,7 +184,7 @@ public abstract class ActivationReliabilityTests
         // Replacing the code has to wait for another transaction's lock on the current row. Meanwhile the new code's
         // delivery deadline (10 minutes) passes.
         blocker.Armed = true;
-        var ex = await Assert.ThrowsAsync<EmailOtpActivationException>(() => app.RequestCodeAsync(Email));
+        var ex = await Assert.ThrowsAsync<ActivationRefused>(() => app.RequestCodeAsync(Email));
 
         // The same exception as for a deadline that had passed before the activation began. The mail was sent.
         Assert.Contains("deadline has passed", ex.Message);
@@ -262,7 +267,7 @@ public abstract class ActivationReliabilityTests
         };
         await using var app = CreateApp(database, Strategy.Default, fault);
 
-        await Assert.ThrowsAsync<EmailOtpActivationException>(() => app.RequestCodeAsync(Email));
+        await Assert.ThrowsAsync<ActivationRefused>(() => app.RequestCodeAsync(Email));
 
         Assert.False((await app.VerifyAsync(Email, app.Outbox.LastCode(Email))).Succeeded);
         Assert.True((await setup.VerifyAsync(Email, old)).Succeeded); // never replaced

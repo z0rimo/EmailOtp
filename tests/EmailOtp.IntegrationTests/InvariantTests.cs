@@ -101,7 +101,9 @@ public abstract class InvariantTests(ITestOutputHelper output) : IAsyncLifetime
             .Select(_ => Task.Run(async () =>
             {
                 try { return await app.RequestCodeAsync(Email); }
+#if !PUBLISHED_PACKAGE
                 catch (EmailOtpActivationException) { return "refused"; }
+#endif
                 catch (EmailOtpConcurrencyException) { return null; }
             })));
 
@@ -117,9 +119,11 @@ public abstract class InvariantTests(ITestOutputHelper output) : IAsyncLifetime
         // Each successful request activated its row and only one is still active; each refused row was ended as
         // superseded.
         Assert.Equal($"{succeeded - 1 + refused}", await _database.ScalarAsync($"SELECT COUNT(*) FROM {rows} WHERE \"Status\" = 2"));
-        // The active code is the one issued last among those that were activated or refused.
+#if !PUBLISHED_PACKAGE
+        // The active code is the one issued last among those that were activated or refused (not so in 0.2.2).
         Assert.Equal("0", await _database.ScalarAsync(
             $"SELECT COUNT(*) FROM {rows} WHERE \"Status\" = 2 AND \"CreatedAt\" > (SELECT \"CreatedAt\" FROM {rows} WHERE \"Status\" = 0)"));
+#endif
     }
 
     [Fact]
