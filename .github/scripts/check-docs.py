@@ -152,15 +152,16 @@ def markdown_lines(path):
     for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         line = QUOTE.sub("", raw)
         if not fence:
-            # Comment markers inside inline code are text, so look for them with the code spans blanked out.
+            # An opener inside inline code is text, so openers are looked for with code spans blanked out. Inside a
+            # comment, backticks are text, so the closer is looked for in the line as written.
             if in_comment:
-                end = mask_inline_code(line).find("-->")
+                end = line.find("-->")
                 if end < 0:
                     continue
                 line, in_comment = line[end + 3:], False
             masked = mask_inline_code(line)
             while (start := masked.find("<!--")) >= 0:
-                end = masked.find("-->", start + 4)
+                end = line.find("-->", start + 4)
                 if end < 0:
                     line, in_comment, comment_line = line[:start], True, number
                     break
