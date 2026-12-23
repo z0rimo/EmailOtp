@@ -133,13 +133,13 @@ jobs:
           dotnet build tests/EmailOtp.IntegrationTests -c Release $VERSIONS
       - name: Unit tests
         if: matrix.scope == 'ef'
-        run: dotnet test tests/EmailOtp.Tests -c Release --no-build $VERSIONS --logger "trx;LogFilePrefix=unit" --results-directory test-results/unit
+        run: dotnet test tests/EmailOtp.Tests -c Release --no-build --logger "console;verbosity=detailed" $VERSIONS --logger "trx;LogFilePrefix=unit" --results-directory test-results/unit
       - name: Check that no unit test was skipped
         if: matrix.scope == 'ef'
         run: python3 .github/scripts/check-tests.py test-results/unit 1
       - name: Integration tests on SQL Server, PostgreSQL and SQLite
         if: matrix.scope == 'ef'
-        run: dotnet test tests/EmailOtp.IntegrationTests -c Release --no-build $VERSIONS --logger "trx;LogFilePrefix=integration" --results-directory test-results/integration
+        run: dotnet test tests/EmailOtp.IntegrationTests -c Release --no-build --logger "console;verbosity=detailed" $VERSIONS --logger "trx;LogFilePrefix=integration" --results-directory test-results/integration
       - name: Check that no integration test was skipped
         if: matrix.scope == 'ef'
         run: python3 .github/scripts/check-tests.py test-results/integration 1
@@ -153,7 +153,7 @@ jobs:
         env:
           DATABASE: ${{ matrix.scope == 'sqlserver' && 'SqlServer' || 'PostgreSQL' }}
         run: >-
-          dotnet test tests/EmailOtp.IntegrationTests -c Release --no-build $VERSIONS
+          dotnet test tests/EmailOtp.IntegrationTests -c Release --no-build --logger "console;verbosity=detailed" $VERSIONS
           --filter "Database=$DATABASE" --logger "trx;LogFilePrefix=database" --results-directory test-results/database
       - name: Check that no database test was skipped
         if: matrix.scope == 'sqlserver' || matrix.scope == 'postgres'
@@ -181,7 +181,7 @@ jobs:
         env:
           NUGET_PACKAGES: ${{ runner.temp }}/nuget-cache
         run: >-
-          dotnet test tests/EmailOtp.IntegrationTests -c Release --no-restore -p:TestPublishedVersion="$PACKAGE_VERSION"
+          dotnet test tests/EmailOtp.IntegrationTests -c Release --no-restore --logger "console;verbosity=detailed" -p:TestPublishedVersion="$PACKAGE_VERSION"
           --logger "trx;LogFilePrefix=packages" --results-directory test-results/packages
       - name: Check that no package test was skipped
         if: matrix.scope == 'packages'
