@@ -165,7 +165,7 @@ public abstract class ActivationReliabilityTests
             o.AddInterceptors(fault);
         });
 
-        await Assert.ThrowsAsync<EmailOtpConcurrencyException>(() => app.RequestCodeAsync(Email));
+        await Assert.ThrowsAsync<ActivationRefused>(() => app.RequestCodeAsync(Email));
 
         Assert.Equal(2, fault.Commits);
         Assert.Equal("3", await database.ScalarAsync("""SELECT "Status" FROM "EmailOtpChallenges" """)); // Expired

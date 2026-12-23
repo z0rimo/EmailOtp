@@ -4,6 +4,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+#if PUBLISHED_PACKAGE
+using ActivationRefused = EmailOtp.EmailOtpConcurrencyException; // 0.2.2 and earlier throw the base type
+#else
+using ActivationRefused = EmailOtp.EmailOtpActivationException;
+#endif
 
 namespace EmailOtp.Tests;
 
@@ -133,7 +138,7 @@ public sealed class ConflictScenarios : IAsyncDisposable
     {
         var sent = _sender.Codes.Count;
 
-        await Assert.ThrowsAsync<EmailOtpConcurrencyException>(() => RequestAsync(beforeFirstUpdate: () =>
+        await Assert.ThrowsAsync<ActivationRefused>(() => RequestAsync(beforeFirstUpdate: () =>
             UseAsync(context => context.Database.ExecuteSqlRawAsync(
                 "UPDATE EmailOtpChallenges SET Status = 7, RowVersion = CAST('revoked' AS varbinary(16)) WHERE Status = 6"))));
 
@@ -146,7 +151,7 @@ public sealed class ConflictScenarios : IAsyncDisposable
     {
         var previous = await RequestAsync();
 
-        await Assert.ThrowsAsync<EmailOtpConcurrencyException>(() => RequestAsync(beforeFirstUpdate: () =>
+        await Assert.ThrowsAsync<ActivationRefused>(() => RequestAsync(beforeFirstUpdate: () =>
             UseAsync(context => context.Database.ExecuteSqlRawAsync(
                 "UPDATE EmailOtpChallenges SET Status = 7, RowVersion = CAST('revoked' AS varbinary(16)) WHERE Status = 6"))));
 
