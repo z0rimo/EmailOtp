@@ -33,7 +33,7 @@
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <!-- `dotnet pack` fails if the public API is no longer compatible with this published version. -->
     <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageValidationBaselineVersion>0.2.0</PackageValidationBaselineVersion>
+    <PackageValidationBaselineVersion>0.2.2</PackageValidationBaselineVersion>
   </PropertyGroup>
 
   <!-- Include README in the package (packable projects only). -->

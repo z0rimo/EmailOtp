@@ -1,0 +1,112 @@
+sealed class EmailOtp.EmailOtpActivationResult : System.IEquatable<EmailOtp.EmailOtpActivationResult>
+  public .ctor(System.DateTimeOffset ExpiresAt)
+  public EmailOtp.EmailOtpActivationResult <Clone>$()
+  public System.Boolean Equals(EmailOtp.EmailOtpActivationResult other)
+  public System.DateTimeOffset ExpiresAt { get; init; }
+  public System.Void Deconstruct(out System.DateTimeOffset ExpiresAt)
+  public override System.Boolean Equals(System.Object obj)
+  public override System.Int32 GetHashCode()
+  public override System.String ToString()
+sealed class EmailOtp.EmailOtpConcurrencyException : System.Exception, System.Runtime.Serialization.ISerializable
+  public .ctor(System.String message)
+enum EmailOtp.EmailOtpFailureReason : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  public const EmailOtp.EmailOtpFailureReason CodeMismatch = 2
+  public const EmailOtp.EmailOtpFailureReason Expired = 1
+  public const EmailOtp.EmailOtpFailureReason MaxAttemptsExceeded = 3
+  public const EmailOtp.EmailOtpFailureReason NotFound = 0
+sealed class EmailOtp.EmailOtpOptions
+  public .ctor()
+  public System.Boolean NormalizeEmailToLowerInvariant { get; set; }
+  public System.Int32 CodeLength { get; set; }
+  public System.Int32 MaxAttempts { get; set; }
+  public System.Int32 MaxEmailLength { get; set; }
+  public System.Int32 MaxPurposeLength { get; set; }
+  public System.String Secret { get; set; }
+  public System.TimeSpan Expiry { get; set; }
+sealed class EmailOtp.EmailOtpPendingChallenge : System.IEquatable<EmailOtp.EmailOtpPendingChallenge>
+  public .ctor(System.Guid id, System.String email, System.String purpose, System.Byte[] codeHash, System.DateTimeOffset deliveryDeadline, System.DateTimeOffset createdAt)
+  public EmailOtp.EmailOtpPendingChallenge <Clone>$()
+  public System.Boolean Equals(EmailOtp.EmailOtpPendingChallenge other)
+  public System.Byte[] CodeHash { get; }
+  public System.DateTimeOffset CreatedAt { get; }
+  public System.DateTimeOffset DeliveryDeadline { get; }
+  public System.Guid Id { get; }
+  public System.String Email { get; }
+  public System.String Purpose { get; }
+  public override System.Boolean Equals(System.Object obj)
+  public override System.Int32 GetHashCode()
+  public override System.String ToString()
+static class EmailOtp.EmailOtpPurposes
+  public const System.String Login = login
+sealed class EmailOtp.EmailOtpRequestResult : System.IEquatable<EmailOtp.EmailOtpRequestResult>
+  public .ctor(System.String Email, System.String Purpose, System.DateTimeOffset ExpiresAt)
+  public EmailOtp.EmailOtpRequestResult <Clone>$()
+  public System.Boolean Equals(EmailOtp.EmailOtpRequestResult other)
+  public System.DateTimeOffset ExpiresAt { get; init; }
+  public System.String Email { get; init; }
+  public System.String Purpose { get; init; }
+  public System.Void Deconstruct(out System.String Email, out System.String Purpose, out System.DateTimeOffset ExpiresAt)
+  public override System.Boolean Equals(System.Object obj)
+  public override System.Int32 GetHashCode()
+  public override System.String ToString()
+static class EmailOtp.EmailOtpSchema
+  public const System.Int32 CodeHashColumnBytes = 64
+  public const System.Int32 EmailColumnLength = 320
+  public const System.Int32 PurposeColumnLength = 64
+enum EmailOtp.EmailOtpStoreInvalidationReason : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  public const EmailOtp.EmailOtpStoreInvalidationReason DeliveryFailed = 2
+  public const EmailOtp.EmailOtpStoreInvalidationReason Expired = 1
+  public const EmailOtp.EmailOtpStoreInvalidationReason Manual = 3
+  public const EmailOtp.EmailOtpStoreInvalidationReason Superseded = 0
+enum EmailOtp.EmailOtpStoreVerificationOutcome : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  public const EmailOtp.EmailOtpStoreVerificationOutcome CodeMismatch = 3
+  public const EmailOtp.EmailOtpStoreVerificationOutcome Expired = 2
+  public const EmailOtp.EmailOtpStoreVerificationOutcome MaxAttemptsExceeded = 4
+  public const EmailOtp.EmailOtpStoreVerificationOutcome NotFound = 1
+  public const EmailOtp.EmailOtpStoreVerificationOutcome Success = 0
+sealed class EmailOtp.EmailOtpStoreVerificationResult : System.IEquatable<EmailOtp.EmailOtpStoreVerificationResult>
+  public .ctor(EmailOtp.EmailOtpStoreVerificationOutcome Outcome, System.Int32 AttemptCount)
+  public EmailOtp.EmailOtpStoreVerificationOutcome Outcome { get; init; }
+  public EmailOtp.EmailOtpStoreVerificationResult <Clone>$()
+  public System.Boolean Equals(EmailOtp.EmailOtpStoreVerificationResult other)
+  public System.Int32 AttemptCount { get; init; }
+  public System.Void Deconstruct(out EmailOtp.EmailOtpStoreVerificationOutcome Outcome, out System.Int32 AttemptCount)
+  public override System.Boolean Equals(System.Object obj)
+  public override System.Int32 GetHashCode()
+  public override System.String ToString()
+sealed class EmailOtp.EmailOtpVerifyResult : System.IEquatable<EmailOtp.EmailOtpVerifyResult>
+  public .ctor()
+  public EmailOtp.EmailOtpVerifyResult <Clone>$()
+  public System.Boolean Equals(EmailOtp.EmailOtpVerifyResult other)
+  public System.Boolean Succeeded { get; init; }
+  public System.Int32 RemainingAttempts { get; init; }
+  public System.Nullable<EmailOtp.EmailOtpFailureReason> FailureReason { get; init; }
+  public System.String Email { get; init; }
+  public System.String Purpose { get; init; }
+  public override System.Boolean Equals(System.Object obj)
+  public override System.Int32 GetHashCode()
+  public override System.String ToString()
+  public static EmailOtp.EmailOtpVerifyResult Fail(EmailOtp.EmailOtpFailureReason reason, System.String email, System.String purpose, System.Int32 remainingAttempts = 0)
+  public static EmailOtp.EmailOtpVerifyResult Success(System.String email, System.String purpose)
+interface EmailOtp.IEmailOtpCodeGenerator
+  public System.String Generate(System.Int32 length)
+interface EmailOtp.IEmailOtpEmailNormalizer
+  public System.String Normalize(System.String email)
+interface EmailOtp.IEmailOtpHasher
+  public System.Byte[] Hash(System.String code)
+interface EmailOtp.IEmailOtpSender
+  public System.Threading.Tasks.Task SendAsync(System.String email, System.String code, System.String purpose, System.Threading.CancellationToken cancellationToken = null)
+interface EmailOtp.IEmailOtpService
+  public System.Threading.Tasks.Task<EmailOtp.EmailOtpRequestResult> RequestAsync(System.String email, System.String purpose = "login", System.Threading.CancellationToken cancellationToken = null)
+  public System.Threading.Tasks.Task<EmailOtp.EmailOtpVerifyResult> VerifyAsync(System.String email, System.String code, System.String purpose = "login", System.Threading.CancellationToken cancellationToken = null)
+interface EmailOtp.IEmailOtpStore
+  public System.Threading.Tasks.Task CreatePendingAsync(EmailOtp.EmailOtpPendingChallenge challenge, System.Threading.CancellationToken cancellationToken = null)
+  public System.Threading.Tasks.Task InvalidateAsync(System.Guid challengeId, EmailOtp.EmailOtpStoreInvalidationReason reason, System.Threading.CancellationToken cancellationToken = null)
+  public System.Threading.Tasks.Task<EmailOtp.EmailOtpActivationResult> ActivateAsync(System.Guid challengeId, System.TimeSpan lifetime, System.Threading.CancellationToken cancellationToken = null)
+  public System.Threading.Tasks.Task<EmailOtp.EmailOtpStoreVerificationResult> VerifyAsync(System.String email, System.String purpose, System.Byte[] candidateHash, System.Int32 maxAttempts, System.Threading.CancellationToken cancellationToken = null)
+  public System.Threading.Tasks.Task<System.Int32> PurgeExpiredAsync(System.DateTimeOffset now, System.Threading.CancellationToken cancellationToken = null)
+sealed class Microsoft.Extensions.DependencyInjection.EmailOtpBuilder
+  public Microsoft.Extensions.DependencyInjection.EmailOtpBuilder AddSender<TSender>() where TSender : class, EmailOtp.IEmailOtpSender
+  public Microsoft.Extensions.DependencyInjection.IServiceCollection Services { get; }
+static class Microsoft.Extensions.DependencyInjection.EmailOtpServiceCollectionExtensions
+  public static Microsoft.Extensions.DependencyInjection.EmailOtpBuilder AddEmailOtp(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<EmailOtp.EmailOtpOptions> configure)
