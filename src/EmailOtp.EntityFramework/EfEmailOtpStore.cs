@@ -409,8 +409,10 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
             "Invalidation could not complete due to repeated concurrency conflicts.");
     }
 
+    // One DELETE statement, through EF so that the application's query filters apply. Not called directly: the net8.0
+    // build must also work with EF Core 9, which moved the method (see ExecuteDeleteMethod).
     public async Task<int> PurgeExpiredAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
-        => await Set.Where(c => c.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken);
+        => await ExecuteDeleteMethod.Get()(Set.Where(c => c.ExpiresAt <= now), cancellationToken);
 
     /// <summary>
     /// Begins the activation transaction. On SQLite it is an IMMEDIATE transaction (write lock acquired at

@@ -16,6 +16,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When two requests for the same email and purpose overlap and the earlier one finishes sending last, its code is no longer activated: the code requested later stays active, and `RequestAsync` throws `EmailOtpActivationException` for the earlier request. The order is the time each request started, by the clock of the instance that handled it, so keep the clocks of your instances in sync. With the same time, the code activated last stays, as before.
 - `RequestAsync` throws `EmailOtpActivationException` instead of `EmailOtpConcurrencyException` when delivery finished after the code's delivery deadline (also when that is found only after a rolled-back commit), or when the new code was ended, for example revoked, before its activation committed. A handler for `EmailOtpConcurrencyException` still catches it; code that compares the exact exception type (`ex.GetType() == typeof(EmailOtpConcurrencyException)`) does not.
 
+### Fixed
+
+- `PurgeExpiredAsync` no longer fails with `MissingMethodException` when an application on .NET 8 uses EF Core 9. EF Core 9 moved the method it calls, and the `net8.0` build of `Zolab.EmailOtp.EntityFramework` was compiled against EF Core 8. It still deletes with one statement and applies your query filters. Trimming and Native AOT are not tested.
+
 ## [0.2.2] - 2026-12-23
 
 ### Fixed
