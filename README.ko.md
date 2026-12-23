@@ -172,9 +172,12 @@ EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
 - [확장하기](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/extending.md): store, sender, hasher, 코드 생성기, 정규화 교체
 - [전체 목차(영어)](https://github.com/z0rimo/EmailOtp/blob/main/docs/INDEX.md)
 
-## 0.2.0 이하에서 업그레이드
+## 업그레이드
 
-0.2.1은 보안 문제를 고칩니다. **모든 인스턴스를 업데이트하고, 이전 버전으로 롤백하지 마세요.** 마이그레이션은 필요 없습니다.
+- **0.2.1에서:** 0.2.2는 버그를 고칩니다. 마이그레이션은 필요 없고 API는 그대로입니다.
+- **0.2.0 이하에서:** 0.2.1이 보안 문제를 고쳤습니다. **모든 인스턴스를 업데이트하고, 이전 버전으로 롤백하지 마세요.**
+  마이그레이션은 필요 없습니다.
+
 [업그레이드 안내](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/upgrading.md)를 참고하세요.
 
 ## 기여하기

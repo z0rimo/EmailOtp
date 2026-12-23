@@ -172,10 +172,13 @@ independent codes per purpose — `"login"`, `"email-change"`, `"password-reset"
 - [Extending](https://github.com/z0rimo/EmailOtp/blob/main/docs/extending.md): replace the store, sender, hasher, code generator or normalizer
 - [Full index](https://github.com/z0rimo/EmailOtp/blob/main/docs/INDEX.md)
 
-## Upgrading from 0.2.0 or earlier
+## Upgrading
 
-Version 0.2.1 fixes security problems. **Update every instance and don't roll back**; no migration is needed. See the
-[upgrade notes](https://github.com/z0rimo/EmailOtp/blob/main/docs/upgrading.md).
+- **From 0.2.1:** 0.2.2 fixes bugs. No migration is needed and the API is unchanged.
+- **From 0.2.0 or earlier:** 0.2.1 fixed security problems. **Update every instance and don't roll back**; no
+  migration is needed.
+
+See the [upgrade notes](https://github.com/z0rimo/EmailOtp/blob/main/docs/upgrading.md).
 
 ## Contributing
 
