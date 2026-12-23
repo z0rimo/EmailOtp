@@ -1,0 +1,4 @@
+static class EmailOtp.EntityFramework.ModelBuilderExtensions
+  public static Microsoft.EntityFrameworkCore.ModelBuilder AddEmailOtp(this Microsoft.EntityFrameworkCore.ModelBuilder modelBuilder, System.String tableName = null, System.String activeIndexFilter = null)
+static class Microsoft.Extensions.DependencyInjection.EmailOtpBuilderExtensions
+  public static Microsoft.Extensions.DependencyInjection.EmailOtpBuilder UseEntityFramework<TContext>(this Microsoft.Extensions.DependencyInjection.EmailOtpBuilder builder) where TContext : Microsoft.EntityFrameworkCore.DbContext
