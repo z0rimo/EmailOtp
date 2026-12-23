@@ -107,10 +107,10 @@ public sealed class EmailOtpApp : IAsyncDisposable
         return await scope.ServiceProvider.GetRequiredService<IEmailOtpService>().VerifyAsync(email, code);
     }
 
-    public async Task<int> PurgeExpiredAsync(DateTimeOffset now)
+    public async Task<int> PurgeExpiredAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         await using var scope = _services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IEmailOtpStore>().PurgeExpiredAsync(now);
+        return await scope.ServiceProvider.GetRequiredService<IEmailOtpStore>().PurgeExpiredAsync(now, cancellationToken);
     }
 
     public ValueTask DisposeAsync() => _services.DisposeAsync();

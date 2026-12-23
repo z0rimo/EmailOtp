@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `PurgeExpiredAsync` no longer fails with `MissingMethodException` when an application on .NET 8 uses EF Core 9. EF Core 9 moved the method it calls, and the `net8.0` build of `Zolab.EmailOtp.EntityFramework` was compiled against EF Core 8. It still deletes with one statement and applies your query filters. Trimming and Native AOT are not tested.
+
 ## [0.2.2] - 2026-12-23
 
 ### Fixed

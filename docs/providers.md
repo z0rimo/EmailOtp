@@ -61,4 +61,6 @@
 - **`PurgeExpiredAsync(now)`** is a **maintenance cleanup, not audit-log retention**. It deletes every
   challenge with `ExpiresAt <= now` regardless of status (including expired-but-active rows); non-expired
   rows are kept. Run it periodically from a background job, and record an audit trail separately if you
-  need history.
+  need history. It runs one `DELETE` statement through EF Core (`ExecuteDeleteAsync`), so your global query
+  filters apply and rows your `DbContext` tracks are left alone. From 0.3.0 it also works when an application on
+  .NET 8 uses EF Core 9: the method is looked up once by reflection. Trimming and Native AOT are not tested.
