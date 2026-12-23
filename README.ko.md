@@ -125,7 +125,8 @@ EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
 
 재시작하거나 인스턴스가 여러 개여도 같은 값을 유지하세요. 다른 pepper로 발급한 코드는 검증되지 않습니다.
 
-요청 제한까지 갖춘 실행 가능한 프로젝트는 [샘플(영어)](https://github.com/z0rimo/EmailOtp/blob/main/samples/README.md)에 있습니다.
+테스트가 있는 실행 예제(영어): 요청 제한을 갖춘 [최소 API](https://github.com/z0rimo/EmailOtp/tree/main/samples/MinimalApi)와
+계정 존재를 드러내지 않는 [비밀번호 재설정](https://github.com/z0rimo/EmailOtp/tree/main/samples/AccountRecovery).
 
 ## 운영에 쓰기 전에
 
