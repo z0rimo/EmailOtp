@@ -1,0 +1,61 @@
+# Providers and storage notes
+
+[Documentation index](INDEX.md) | [한국어](ko/providers.md)
+
+- **Tested databases:** CI on the `main` branch runs integration tests on net8.0, net9.0 and net10.0 against
+  **SQL Server 2022** (with `READ_COMMITTED_SNAPSHOT` off and on), **PostgreSQL 17** (with the index filter shown
+  below) and **SQLite**. They cover one-time use, replacement by a newer code, the attempt limit, and parallel
+  requests and verifications. A release can only be published from a commit that passed them.
+  **Other databases and versions are untested**: they may work, but that is unverified.
+- **Retrying execution strategies** such as `EnableRetryOnFailure` work (tested on SQL Server and PostgreSQL). After
+  a transient fault only the database step that follows the mail is repeated, so the mail is not sent again. Don't
+  wrap `RequestAsync` in your own `CreateExecutionStrategy().ExecuteAsync(...)`: that repeats the whole call,
+  including the mail. If you gave EmailOtp a separate context without retries because of 0.2.0, it keeps working but
+  is no longer needed.
+  Known limitation: if the connection drops while `VerifyAsync` is saving, a retrying strategy can use up a correct
+  code and still return `NotFound`, or count one wrong guess as two. The user can request a new code.
+- **Concurrent issuance:** activation supersedes the old code and promotes the new one **atomically in one
+  transaction** (a rollback restores the old active if anything fails, so a failed replacement never leaves the
+  slot with no code). On SQLite the transaction is **`BEGIN IMMEDIATE`**, which takes write ownership at BEGIN
+  so two overlapping same-slot activations serialize there instead of hitting the shared→exclusive lock-upgrade
+  deadlock — and the delivery-deadline check is evaluated after that write ownership is held. Tested on
+  SQLite (overlapping activations and rollback). Other providers use a normal transaction. Parallel
+  requests for one address are tested on SQL Server and PostgreSQL; whether the deadline check holds while waiting
+  for a lock there is **not covered by automated tests**. Recognized transient-lock / concurrency conflicts are
+  retried (bounded, with jitter); a persistent conflict surfaces as a transient `EmailOtpConcurrencyException`
+  (retry the request).
+- **Single-active-slot** is enforced by a **filtered unique index** on `(Email, Purpose) WHERE [Status] = 0`.
+  This requires a provider that supports partial/filtered unique indexes — SQLite and SQL Server emit it as
+  written. PostgreSQL supports partial indexes but quotes identifiers differently, so pass a
+  provider-appropriate filter:
+  ```csharp
+  modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0"); // e.g. PostgreSQL
+  ```
+  The index uses the database collation. If the collation treats two different addresses as equal, they share one
+  slot: requesting a code for one replaces the active code of the other, although neither code verifies for the
+  other address. Don't key rate limits on the exact email string alone; also use the client IP or another signal.
+- **Column types:** the database must return the email and purpose exactly as they were saved. The default mapping
+  does. If you changed it so that a value comes back different, `RequestAsync` throws `ArgumentException` before the
+  mail is sent. Examples are a non-Unicode column (`varchar` on SQL Server) that cannot hold every character of the
+  address, a fixed-length column that pads the value, and a value converter that changes its casing.
+- **Read from the primary database.** `RequestAsync` reads the new row back before sending the mail. If your
+  application sends queries to a read replica that lags behind, `RequestAsync` can throw `InvalidOperationException`
+  and send no mail. The message then points to `SaveChanges` overrides, which are not the cause in this case.
+- **Concurrency token:** `RowVersion` is an **application-managed** token — the store rotates it on every
+  write. It deliberately does **not** rely on SQL Server's auto-updating `rowversion`, so optimistic
+  concurrency works the same on providers without one (e.g. SQLite).
+- **`SaveChanges` overrides and interceptors:** single use and the attempt limit rely on EF Core reporting what was
+  really saved. They are **not guaranteed** if your `DbContext` or an interceptor
+  - suppresses concurrency exceptions (for example in `ThrowingConcurrencyExceptionAsync`),
+  - skips a save or rolls it back, and still reports success,
+  - resolves a conflict by overwriting the row with its own values ("client wins"),
+  - reloads the EmailOtp row in an interceptor once the save has started, or
+  - gives `RowVersion` predictable values, such as a counter, and also skips saves or rolls them back.
+
+  Catching the conflict in a `SaveChangesAsync` override, reloading the rows and saving again is fine, except with
+  such predictable values. If one of these applies to your application, give EmailOtp its own `DbContext` without
+  that behavior.
+- **`PurgeExpiredAsync(now)`** is a **maintenance cleanup, not audit-log retention**. It deletes every
+  challenge with `ExpiresAt <= now` regardless of status (including expired-but-active rows); non-expired
+  rows are kept. Run it periodically from a background job, and record an audit trail separately if you
+  need history.
