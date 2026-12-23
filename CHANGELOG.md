@@ -14,7 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `EmailOtpConcurrencyException` is no longer sealed.
 - When two requests for the same email and purpose overlap and the earlier one finishes sending last, its code is no longer activated: the code requested later stays active, and `RequestAsync` throws `EmailOtpActivationException` for the earlier request. The order is the time each request started, by the clock of the instance that handled it, so keep the clocks of your instances in sync. With the same time, the code activated last stays, as before.
-- `RequestAsync` throws `EmailOtpActivationException` instead of `EmailOtpConcurrencyException` when delivery finished after the code's delivery deadline, or the new code was ended before it could be activated. A handler for `EmailOtpConcurrencyException` still catches it.
+- `RequestAsync` throws `EmailOtpActivationException` instead of `EmailOtpConcurrencyException` when delivery finished after the code's delivery deadline (also when that is found only after a rolled-back commit), or when the new code was ended, for example revoked, before its activation committed. A handler for `EmailOtpConcurrencyException` still catches it; code that compares the exact exception type (`ex.GetType() == typeof(EmailOtpConcurrencyException)`) does not.
 
 ## [0.2.2] - 2026-12-23
 
