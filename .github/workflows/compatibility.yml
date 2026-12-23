@@ -1,59 +1,84 @@
 name: Compatibility
 
-# Wider than CI: newer EF Core and Npgsql versions than the minimums CI uses, several SQL Server
-# and PostgreSQL versions, and the tests run against packed packages instead of the projects. Runs on every push to
-# main and by hand; a release candidate must pass it. It is not a required check for pull requests.
+# Wider than CI: newer EF Core and Npgsql versions than the minimums CI uses, several SQL Server and PostgreSQL
+# versions, and the tests run against packed packages instead of the projects. The rows are in
+# .github/compatibility-matrix.json; their versions are pinned so that a run is reproducible. Update them in a pull
+# request of their own.
 #
-# The versions are pinned so that a run is reproducible. Update them in a pull request of their own.
+# It runs in full on a pull request that changes the workflow or the rows, and by hand: before a release on the
+# commit to release, and when a change needs it (a database provider, EF Core dependency, migration, concurrency or
+# security contract). A run by hand can pick one group of rows. It does not run on pushes to main and is not a
+# required check.
 
 on:
-  push:
-    branches: [main]
-  # A pull request that changes this workflow runs it, so the change is tested before it is merged.
   pull_request:
     branches: [main]
-    paths: [.github/workflows/compatibility.yml]
+    paths:
+      - .github/workflows/compatibility.yml
+      - .github/compatibility-matrix.json
+      - .github/scripts/summarize-run.py
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Rows to run
+        type: choice
+        options: [all, ef, sqlserver, postgres, packages]
+        default: all
 
 permissions:
   contents: read
 
-# On main every push gets its own complete run, because support is decided from consecutive main runs; a newer push
-# to a pull request cancels the older run.
+# A newer run on the same branch or pull request cancels the older one, by hand or not.
 concurrency:
-  group: compatibility-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: compatibility-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   DOTNET_NOLOGO: 1
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
 
 jobs:
-  # The whole test suite on one target framework, with the EF Core, DI and Npgsql versions given. The default
-  # versions in tests/Directory.Build.props and the integration test project are the minimums the packages need.
-  ef:
-    name: ef (${{ matrix.name }})
+  # Picks the rows, so that rows not asked for get no job at all rather than a skipped one.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rows: ${{ steps.rows.outputs.rows }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pick the rows
+        id: rows
+        env:
+          SCOPE: ${{ inputs.scope || 'all' }}
+        run: |
+          rows="$(jq -c --arg scope "$SCOPE" '[.[] | select($scope == "all" or .scope == $scope)]' .github/compatibility-matrix.json)"
+          count="$(jq length <<< "$rows")"
+          echo "Scope $SCOPE: $count rows" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$count" -eq 0 ]; then echo "::error::No rows for scope $SCOPE"; exit 1; fi
+          echo "rows=$rows" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: plan
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: net8.0 EF 8 latest, tfm: net8.0, ef: 8.0.34, di: 8.0.1, npgsql: 8.0.11 }
-          - { name: net9.0 EF 9 latest, tfm: net9.0, ef: 9.0.23, di: 9.0.23, npgsql: 9.0.4 }
-          - { name: net10.0 EF 10 latest, tfm: net10.0, ef: 10.0.16, di: 10.0.16, npgsql: 10.0.4, pkcs: 10.0.13 }
+        include: ${{ fromJSON(needs.plan.outputs.rows) }}
+    # A service with an empty image does not start.
     services:
       sqlserver:
-        image: mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04
+        image: ${{ matrix.sqlserver && format('mcr.microsoft.com/mssql/server:{0}', matrix.sqlserver) || '' }}
         env:
           ACCEPT_EULA: Y
           MSSQL_SA_PASSWORD: Throwaway-${{ github.run_id }}
+          MSSQL_COLLATION: ${{ matrix.collation || 'SQL_Latin1_General_CP1_CI_AS' }}
         ports: ['1433:1433']
-        options: >-
-          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -U sa -P $MSSQL_SA_PASSWORD -Q 'SELECT 1'"
-          --health-interval 5s --health-timeout 5s --health-retries 24
       postgres:
-        image: postgres:17.6
+        image: ${{ matrix.postgres && format('postgres:{0}', matrix.postgres) || '' }}
         env:
           POSTGRES_PASSWORD: Throwaway-${{ github.run_id }}
         ports: ['5432:5432']
@@ -61,66 +86,14 @@ jobs:
     env:
       EMAILOTP_TEST_SQLSERVER: Server=localhost,1433;User ID=sa;Password=Throwaway-${{ github.run_id }};TrustServerCertificate=True
       EMAILOTP_TEST_POSTGRESQL: Host=localhost;Username=postgres;Password=Throwaway-${{ github.run_id }}
+      SA_PASSWORD: Throwaway-${{ github.run_id }}
       # Global properties: they replace the per-framework defaults, and TargetFrameworks builds only this framework.
       VERSIONS: >-
-        -p:TargetFrameworks=${{ matrix.tfm }} -p:TestEfVersion=${{ matrix.ef }} -p:TestDiVersion=${{ matrix.di }}
-        -p:NpgsqlEfVersion=${{ matrix.npgsql }} ${{ matrix.pkcs && format('-p:TestPkcsVersion={0}', matrix.pkcs) || '' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: |
-            8.0.x
-            9.0.x
-            10.0.x
-      - name: Show the SDK in use
-        run: dotnet --version
-      - name: Build
-        run: |
-          dotnet build tests/EmailOtp.Tests -c Release $VERSIONS
-          dotnet build tests/EmailOtp.IntegrationTests -c Release $VERSIONS
-      # From the restore output: `dotnet list package` evaluates the project again without these properties.
-      - name: Show the EF Core and Npgsql versions the tests use
-        run: >-
-          python3 -c 'import json, sys; [print(name) for name in json.load(open(sys.argv[1]))["libraries"]
-          if name.split("/")[0] in sys.argv[2:]]' tests/EmailOtp.IntegrationTests/obj/project.assets.json
-          Microsoft.EntityFrameworkCore Microsoft.EntityFrameworkCore.Relational Microsoft.EntityFrameworkCore.SqlServer
-          Microsoft.EntityFrameworkCore.Sqlite Microsoft.Extensions.DependencyInjection Npgsql.EntityFrameworkCore.PostgreSQL
-      - name: Unit tests
-        run: dotnet test tests/EmailOtp.Tests -c Release --no-build $VERSIONS --logger "trx;LogFilePrefix=unit" --results-directory test-results/unit
-      - name: Check that no unit test was skipped
-        run: python3 .github/scripts/check-tests.py test-results/unit 1
-      - name: Integration tests on SQL Server, PostgreSQL and SQLite
-        run: dotnet test tests/EmailOtp.IntegrationTests -c Release --no-build $VERSIONS --logger "trx;LogFilePrefix=integration" --results-directory test-results/integration
-      - name: Check that no integration test was skipped
-        run: python3 .github/scripts/check-tests.py test-results/integration 1
-
-  # The SQL Server tests on other SQL Server versions, and with a server collation other than the default.
-  sqlserver:
-    name: sqlserver (${{ matrix.image }}, ${{ matrix.collation }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { image: 2019-CU32-ubuntu-20.04, collation: SQL_Latin1_General_CP1_CI_AS }
-          - { image: 2022-CU27-ubuntu-22.04, collation: SQL_Latin1_General_CP1_CI_AS }
-          - { image: 2025-CU11-ubuntu-24.04, collation: SQL_Latin1_General_CP1_CI_AS }
-          - { image: 2022-CU27-ubuntu-22.04, collation: Latin1_General_100_CI_AS_SC_UTF8 }
-    services:
-      sqlserver:
-        image: mcr.microsoft.com/mssql/server:${{ matrix.image }}
-        env:
-          ACCEPT_EULA: Y
-          MSSQL_SA_PASSWORD: Throwaway-${{ github.run_id }}
-          MSSQL_COLLATION: ${{ matrix.collation }}
-        ports: ['1433:1433']
-    env:
-      EMAILOTP_TEST_SQLSERVER: Server=localhost,1433;User ID=sa;Password=Throwaway-${{ github.run_id }};TrustServerCertificate=True
-      SA_PASSWORD: Throwaway-${{ github.run_id }}
+        ${{ matrix.tfm && format('-p:TargetFrameworks={0}', matrix.tfm) || '' }}
+        ${{ matrix.ef && format('-p:TestEfVersion={0}', matrix.ef) || '' }}
+        ${{ matrix.di && format('-p:TestDiVersion={0}', matrix.di) || '' }}
+        ${{ matrix.npgsql && format('-p:NpgsqlEfVersion={0}', matrix.npgsql) || '' }}
+        ${{ matrix.pkcs && format('-p:TestPkcsVersion={0}', matrix.pkcs) || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,6 +108,7 @@ jobs:
         run: dotnet --version
       # The images do not all have sqlcmd in the same place, so wait here instead of with a health check.
       - name: Wait for SQL Server and show its version and collation
+        if: matrix.sqlserver
         env:
           CONTAINER: ${{ job.services.sqlserver.id }}
         run: |
@@ -149,122 +123,46 @@ jobs:
             sleep 5
           done
           echo "::error::SQL Server did not start"; exit 1
-      - name: Build
-        run: dotnet build tests/EmailOtp.IntegrationTests -c Release -p:TargetFrameworks=net10.0
-      - name: SQL Server tests
-        run: >-
-          dotnet test tests/EmailOtp.IntegrationTests -c Release --no-build -p:TargetFrameworks=net10.0
-          --filter "Database=SqlServer" --logger "trx;LogFilePrefix=sqlserver" --results-directory test-results/sqlserver
-      - name: Check that no test was skipped
-        run: python3 .github/scripts/check-tests.py test-results/sqlserver 1
 
-  # The PostgreSQL tests on PostgreSQL 13 to 18, with the lowest and the latest Npgsql provider of each EF Core
-  # version. A version listed here is tested, which does not by itself make it supported.
-  postgres:
-    name: postgres (${{ matrix.postgres }}, ${{ matrix.tfm }}, Npgsql ${{ matrix.npgsql }}${{ matrix.ef && format(', EF {0}', matrix.ef) || '' }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        # Npgsql 8.0.11 and 9.0.4 are both the lowest and the latest of their versions. Npgsql 10.0.4 needs newer
-        # Microsoft.Extensions packages than EF Core 10.0.9 brings, so its rows use the latest EF Core 10 too.
-        include:
-          - { postgres: '13.23', tfm: net8.0, npgsql: 8.0.11 }
-          - { postgres: '13.23', tfm: net9.0, npgsql: 9.0.4 }
-          - { postgres: '13.23', tfm: net10.0, npgsql: 10.0.1 }
-          - { postgres: '13.23', tfm: net10.0, npgsql: 10.0.4, ef: 10.0.16, pkcs: 10.0.13 }
-          - { postgres: '14.25', tfm: net8.0, npgsql: 8.0.11 }
-          - { postgres: '14.25', tfm: net9.0, npgsql: 9.0.4 }
-          - { postgres: '14.25', tfm: net10.0, npgsql: 10.0.1 }
-          - { postgres: '14.25', tfm: net10.0, npgsql: 10.0.4, ef: 10.0.16, pkcs: 10.0.13 }
-          - { postgres: '15.20', tfm: net8.0, npgsql: 8.0.11 }
-          - { postgres: '15.20', tfm: net9.0, npgsql: 9.0.4 }
-          - { postgres: '15.20', tfm: net10.0, npgsql: 10.0.1 }
-          - { postgres: '15.20', tfm: net10.0, npgsql: 10.0.4, ef: 10.0.16, pkcs: 10.0.13 }
-          - { postgres: '16.16', tfm: net8.0, npgsql: 8.0.11 }
-          - { postgres: '16.16', tfm: net9.0, npgsql: 9.0.4 }
-          - { postgres: '16.16', tfm: net10.0, npgsql: 10.0.1 }
-          - { postgres: '16.16', tfm: net10.0, npgsql: 10.0.4, ef: 10.0.16, pkcs: 10.0.13 }
-          - { postgres: '17.12', tfm: net8.0, npgsql: 8.0.11 }
-          - { postgres: '17.12', tfm: net9.0, npgsql: 9.0.4 }
-          - { postgres: '17.12', tfm: net10.0, npgsql: 10.0.1 }
-          - { postgres: '17.12', tfm: net10.0, npgsql: 10.0.4, ef: 10.0.16, pkcs: 10.0.13 }
-          - { postgres: '18.7', tfm: net8.0, npgsql: 8.0.11 }
-          - { postgres: '18.7', tfm: net9.0, npgsql: 9.0.4 }
-          - { postgres: '18.7', tfm: net10.0, npgsql: 10.0.1 }
-          - { postgres: '18.7', tfm: net10.0, npgsql: 10.0.4, ef: 10.0.16, pkcs: 10.0.13 }
-    services:
-      postgres:
-        image: postgres:${{ matrix.postgres }}
-        env:
-          POSTGRES_PASSWORD: Throwaway-${{ github.run_id }}
-        ports: ['5432:5432']
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 24
-    env:
-      EMAILOTP_TEST_POSTGRESQL: Host=localhost;Username=postgres;Password=Throwaway-${{ github.run_id }}
-      VERSIONS: >-
-        -p:TargetFrameworks=${{ matrix.tfm }} -p:NpgsqlEfVersion=${{ matrix.npgsql }}
-        ${{ matrix.ef && format('-p:TestEfVersion={0} -p:TestDiVersion={0}', matrix.ef) || '' }}
-        ${{ matrix.pkcs && format('-p:TestPkcsVersion={0}', matrix.pkcs) || '' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: |
-            8.0.x
-            9.0.x
-            10.0.x
-      - name: Show the SDK in use
-        run: dotnet --version
-      - name: Build
+      # ef: the whole test suite on one target framework with the EF Core, DI and Npgsql versions of the row. The
+      # default versions in tests/Directory.Build.props and the integration test project are the minimums.
+      - name: Build the tests
+        if: matrix.scope == 'ef'
+        run: |
+          dotnet build tests/EmailOtp.Tests -c Release $VERSIONS
+          dotnet build tests/EmailOtp.IntegrationTests -c Release $VERSIONS
+      - name: Unit tests
+        if: matrix.scope == 'ef'
+        run: dotnet test tests/EmailOtp.Tests -c Release --no-build $VERSIONS --logger "trx;LogFilePrefix=unit" --results-directory test-results/unit
+      - name: Check that no unit test was skipped
+        if: matrix.scope == 'ef'
+        run: python3 .github/scripts/check-tests.py test-results/unit 1
+      - name: Integration tests on SQL Server, PostgreSQL and SQLite
+        if: matrix.scope == 'ef'
+        run: dotnet test tests/EmailOtp.IntegrationTests -c Release --no-build $VERSIONS --logger "trx;LogFilePrefix=integration" --results-directory test-results/integration
+      - name: Check that no integration test was skipped
+        if: matrix.scope == 'ef'
+        run: python3 .github/scripts/check-tests.py test-results/integration 1
+
+      # sqlserver and postgres: the tests of that database only.
+      - name: Build the integration tests
+        if: matrix.scope == 'sqlserver' || matrix.scope == 'postgres'
         run: dotnet build tests/EmailOtp.IntegrationTests -c Release $VERSIONS
-      - name: PostgreSQL tests
+      - name: Database tests
+        if: matrix.scope == 'sqlserver' || matrix.scope == 'postgres'
+        env:
+          DATABASE: ${{ matrix.scope == 'sqlserver' && 'SqlServer' || 'PostgreSQL' }}
         run: >-
           dotnet test tests/EmailOtp.IntegrationTests -c Release --no-build $VERSIONS
-          --filter "Database=PostgreSQL" --logger "trx;LogFilePrefix=postgres" --results-directory test-results/postgres
-      - name: Check that no test was skipped
-        run: python3 .github/scripts/check-tests.py test-results/postgres 1
+          --filter "Database=$DATABASE" --logger "trx;LogFilePrefix=database" --results-directory test-results/database
+      - name: Check that no database test was skipped
+        if: matrix.scope == 'sqlserver' || matrix.scope == 'postgres'
+        run: python3 .github/scripts/check-tests.py test-results/database 1
 
-  # The integration tests against the packages that `dotnet pack` makes from this commit, the way an application
-  # uses them. The packages get a prerelease version, so a published package of the same version cannot be used.
-  packages:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    services:
-      sqlserver:
-        image: mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04
-        env:
-          ACCEPT_EULA: Y
-          MSSQL_SA_PASSWORD: Throwaway-${{ github.run_id }}
-        ports: ['1433:1433']
-        options: >-
-          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -U sa -P $MSSQL_SA_PASSWORD -Q 'SELECT 1'"
-          --health-interval 5s --health-timeout 5s --health-retries 24
-      postgres:
-        image: postgres:17.6
-        env:
-          POSTGRES_PASSWORD: Throwaway-${{ github.run_id }}
-        ports: ['5432:5432']
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 24
-    env:
-      EMAILOTP_TEST_SQLSERVER: Server=localhost,1433;User ID=sa;Password=Throwaway-${{ github.run_id }};TrustServerCertificate=True
-      EMAILOTP_TEST_POSTGRESQL: Host=localhost;Username=postgres;Password=Throwaway-${{ github.run_id }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: |
-            8.0.x
-            9.0.x
-            10.0.x
-      - name: Show the SDK in use
-        run: dotnet --version
+      # packages: the integration tests against the packages that `dotnet pack` makes from this commit, the way an
+      # application uses them. They get a prerelease version, so a published package of the same version cannot be used.
       - name: Pack with a prerelease version
+        if: matrix.scope == 'packages'
         run: |
           version="$(dotnet msbuild src/EmailOtp.Core -getProperty:Version)-ci.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
           echo "PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
@@ -272,16 +170,42 @@ jobs:
           dotnet pack src/EmailOtp.EntityFramework -c Release -p:Version="$version" -o "$RUNNER_TEMP/packages"
           ls "$RUNNER_TEMP/packages"
       - name: Restore the tests with the packages
+        if: matrix.scope == 'packages'
         env:
           NUGET_PACKAGES: ${{ runner.temp }}/nuget-cache
         run: >-
           dotnet restore tests/EmailOtp.IntegrationTests -p:TestPublishedVersion="$PACKAGE_VERSION"
           --source "$RUNNER_TEMP/packages" --source https://api.nuget.org/v3/index.json
       - name: Integration tests against the packages
+        if: matrix.scope == 'packages'
         env:
           NUGET_PACKAGES: ${{ runner.temp }}/nuget-cache
         run: >-
           dotnet test tests/EmailOtp.IntegrationTests -c Release --no-restore -p:TestPublishedVersion="$PACKAGE_VERSION"
           --logger "trx;LogFilePrefix=packages" --results-directory test-results/packages
-      - name: Check that no test was skipped
+      - name: Check that no package test was skipped
+        if: matrix.scope == 'packages'
         run: python3 .github/scripts/check-tests.py test-results/packages 3
+
+      # A short record of what ran, kept for a week: the row, the packages restored and the test counts.
+      - name: Write the summary
+        if: always()
+        env:
+          ROW: ${{ toJSON(matrix) }}
+          NAME: ${{ matrix.name }}
+        run: |
+          {
+            echo "## $NAME"
+            echo "Commit $GITHUB_SHA, run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT"
+            echo '```json'; echo "$ROW"; echo '```'
+            python3 .github/scripts/summarize-run.py test-results \
+              tests/EmailOtp.Tests/obj/project.assets.json tests/EmailOtp.IntegrationTests/obj/project.assets.json
+          } > "$RUNNER_TEMP/summary.md"
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: summary-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/summary.md
+          retention-days: 7
