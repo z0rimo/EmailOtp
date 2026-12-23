@@ -75,12 +75,15 @@ UNCLOSED_REFERENCE = re.compile(r"<PackageReference\b[^>]*$")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
 INSTALL = [
-    re.compile(r"dotnet\s+add\s+(?:\S+\s+)?package\s+(?P<id>[\w.-]+)(?P<rest>.*)"),
-    re.compile(r"Install-Package\s+(?P<id>[\w.-]+)(?P<rest>.*)"),
-    re.compile(r"<PackageReference\s+Include=\"(?P<id>[\w.-]+)\"(?P<rest>[^>]*)"),
+    # The options of a command end where the shell starts another one (&&, ||, ;, |).
+    re.compile(r"dotnet\s+add\s+(?:\S+\s+)?package\s+(?P<id>[\w.-]+)(?P<rest>[^&;|]*)"),
+    re.compile(r"Install-Package\s+(?P<id>[\w.-]+)(?P<rest>[^&;|]*)"),
+    # Attributes may come in any order; the ID is read from Include (or Update) below.
+    re.compile(r"<PackageReference\b(?P<attributes>[^>]*)"),
     re.compile(r"nuget\.org/packages/(?P<id>[\w.-]+?)(?:/(?P<version>\d[\w.-]*?))?/?(?=[\s)\]\"'>#?]|$)"),
 ]
-VERSION_OPTION = re.compile(r"(?:--version|-v|-Version)\s+[\"']?([^\s\"'`]+)|Version=\"([^\"]+)\"")
+VERSION_OPTION = re.compile(r"(?:--version|-v|-Version)\s+[\"']?([^\s\"'`]+)")
+ATTRIBUTE = re.compile(r"\b(Include|Update|Version)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
 LINK_START = re.compile(r"\]\(\s*")
 REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$")
 HTML_LINK = re.compile(r"<(?:a|img)\s[^>]*?(?:href|src)=\"([^\"]+)\"", re.I)
@@ -220,11 +223,16 @@ for path in files:
         for pattern in [] if carry else INSTALL:
             for match in pattern.finditer(text):
                 installs += 1
-                version = match.groupdict().get("version")
-                if version is None and match.groupdict().get("rest") is not None:
-                    option = VERSION_OPTION.search(match.group("rest"))
-                    version = option and (option.group(1) or option.group(2))
-                check_package(where, match.group("id"), version)
+                groups = match.groupdict()
+                if groups.get("attributes") is not None:
+                    values = {name: a or b for name, a, b in ATTRIBUTE.findall(groups["attributes"])}
+                    package, version = values.get("Include") or values.get("Update") or "", values.get("Version")
+                else:
+                    package, version = groups["id"], groups.get("version")
+                    if groups.get("rest") is not None:
+                        option = VERSION_OPTION.search(groups["rest"])
+                        version = option and option.group(1)
+                check_package(where, package, version)
         if in_code:
             continue
         for target in inline_link_targets(line) + REFERENCE.findall(line) + HTML_LINK.findall(line):
