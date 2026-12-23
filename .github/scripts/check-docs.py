@@ -15,7 +15,7 @@ checked there too.
 This reads Markdown line by line and covers the forms the documents here use (ATX and setext headings, fenced and
 indented code, blockquotes, inline and reference links). It is not a full CommonMark parser.
 """
-import pathlib, re, sys, unicodedata, urllib.parse
+import html, pathlib, re, sys, unicodedata, urllib.parse
 import xml.etree.ElementTree as ET
 
 root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
@@ -118,7 +118,7 @@ def inline_link_targets(line):
                 depth -= 1
             j += 1
         if j > i:
-            targets.append(line[i:j])
+            targets.append(re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", line[i:j]))
     return targets
 
 
@@ -138,7 +138,7 @@ def slug(heading):
     spaces turned into hyphens. Underscores inside code spans are kept."""
     parts = re.split(r"(`+[^`]*`+)", heading)
     text = "".join(part.strip("`") if part.startswith("`") else strip_emphasis(part) for part in parts)
-    text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(re.sub(r"<[^>]+>", "", text))
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text).lower()
     text = "".join(c for c in text if c in " -_" or unicodedata.category(c)[0] in "LNM")
     return text.replace(" ", "-")
