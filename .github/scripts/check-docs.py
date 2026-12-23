@@ -73,12 +73,42 @@ INSTALL = [
     re.compile(r"nuget\.org/packages/(?P<id>[\w.-]+?)(?:/(?P<version>\d[\w.-]*?))?/?(?=[\s)\]\"'>#?]|$)"),
 ]
 VERSION_OPTION = re.compile(r"(?:--version|-v|-Version)\s+[\"']?([^\s\"'`]+)|Version=\"([^\"]+)\"")
-LINK = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+LINK_START = re.compile(r"\]\(\s*")
 REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$")
 HTML_LINK = re.compile(r"<(?:a|img)\s[^>]*?(?:href|src)=\"([^\"]+)\"", re.I)
 HTML_ID = re.compile(r"<[a-z]+\s[^>]*?(?:id|name)=\"([^\"]+)\"", re.I)
 HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$")
+SETEXT_UNDERLINE = re.compile(r"^ {0,3}(=+|-+)\s*$")
+NOT_PARAGRAPH = re.compile(r"^\s*$|^ {0,3}(?:#|>|[-*+]\s|\d+[.)]\s|\||<)")
 OWN_REPO = re.compile(r"https://github\.com/z0rimo/EmailOtp/(?:blob|tree)/main/([^?#]*)(#.*)?$")
+
+
+def inline_link_targets(line):
+    """Destinations of inline links and images, `[text](destination "title")`. A destination may be written in
+    angle brackets, or bare with balanced parentheses, as CommonMark allows."""
+    targets = []
+    for start in LINK_START.finditer(line):
+        i = start.end()
+        if line.startswith("<", i):
+            end = line.find(">", i)
+            if end > i:
+                targets.append(line[i + 1:end])
+            continue
+        depth, j = 0, i
+        while j < len(line) and not line[j].isspace():
+            if line[j] == "\\":
+                j += 2
+                continue
+            if line[j] == "(":
+                depth += 1
+            elif line[j] == ")":
+                if depth == 0:
+                    break
+                depth -= 1
+            j += 1
+        if j > i:
+            targets.append(line[i:j])
+    return targets
 
 
 def slug(heading):
@@ -110,14 +140,19 @@ anchor_cache = {}
 
 def anchors(path):
     if path not in anchor_cache:
-        found, counts = set(), {}
+        found, counts, previous = set(), {}, None
         for _, line, _, in_code in markdown_lines(path):
             if in_code:
+                previous = None
                 continue
             found.update(HTML_ID.findall(line))
             heading = HEADING.match(line)
-            if heading:
-                base = slug(heading.group(1))
+            text = heading.group(1) if heading else None
+            if text is None and previous is not None and SETEXT_UNDERLINE.match(line):
+                text = previous.strip()
+            previous = None if heading or NOT_PARAGRAPH.match(line) or SETEXT_UNDERLINE.match(line) else line
+            if text is not None:
+                base = slug(text)
                 count = counts.get(base, 0)
                 counts[base] = count + 1
                 found.add(base if count == 0 else f"{base}-{count}")
@@ -167,7 +202,7 @@ for path in files:
                 check_package(where, match.group("id"), version)
         if in_code:
             continue
-        for target in LINK.findall(line) + REFERENCE.findall(line) + HTML_LINK.findall(line):
+        for target in inline_link_targets(line) + REFERENCE.findall(line) + HTML_LINK.findall(line):
             links += 1
             check_link(where, path, target)
 
