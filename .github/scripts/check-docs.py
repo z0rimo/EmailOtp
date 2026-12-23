@@ -77,7 +77,10 @@ if samples_props.exists():
 QUOTE = re.compile(r"^(?: {0,3}>[ ]?)+")
 LIST_ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d+[.)])\s")
 INDENTED = re.compile(r"^(?: {4}|\t)")
-UNCLOSED_REFERENCE = re.compile(r"<Package(?:Reference|Version)\b[^>]*$")
+# An element whose start tag is not finished yet, or that is open and not yet closed (its version may be a child).
+UNCLOSED_REFERENCE = re.compile(
+    r"<Package(?:Reference|Version)\b(?:[^>]*$|[^>]*(?<!/)>(?:(?!</Package(?:Reference|Version)>).)*$)")
+CHILD_VERSION = re.compile(r"<Version>\s*([^<\s]+)\s*</Version>")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 LIST_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")  # a fence inside a list item is indented with the item
 INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
@@ -88,7 +91,7 @@ INSTALL = [
     re.compile(r"#:package\s+(?P<id>[\w.-]+)(?:@(?P<version>[^\s`]+))?"),
     re.compile(r"Install-Package\s+(?P<id>[\w.-]+)(?P<rest>[^&;|]*)"),
     # Attributes may come in any order; the ID is read from Include (or Update) below.
-    re.compile(r"<Package(?:Reference|Version)\b(?P<attributes>[^>]*)"),
+    re.compile(r"<Package(?:Reference|Version)\b(?P<attributes>[^>]*?)(?:/>|>(?P<body>.*?)</Package(?:Reference|Version)>|>|$)"),
     re.compile(r"nuget\.org/packages/(?P<id>[\w.-]+?)(?:/(?P<version>\d[\w.-]*?))?/?(?=[\s)\]\"'>#?]|$)"),
 ]
 VERSION_OPTION = re.compile(r"(?:--version|-v|-Version|-RequiredVersion)(?:\s+|=)[\"']?([^\s\"'`]+)")
@@ -241,8 +244,8 @@ def check_link(where, source, target):
         path_part = path_part.split("?")[0]
         target_path = source if not path_part else (
             root / path_part.lstrip("/") if path_part.startswith("/") else source.parent / path_part)
-    target_path = pathlib.Path(urllib.parse.unquote(str(target_path))).resolve()
-    fragment = urllib.parse.unquote(fragment)
+    target_path = pathlib.Path(html.unescape(urllib.parse.unquote(str(target_path)))).resolve()
+    fragment = html.unescape(urllib.parse.unquote(fragment))
     if not target_path.is_relative_to(root):
         problems.append(f"{where}: link leaves the repository: {target}")
         return
@@ -260,19 +263,27 @@ files = sorted(p for p in root.rglob("*.md")
 links = installs = 0
 for path in files:
     relative = path.relative_to(root)
-    carry = ""
+    carry, carry_start = "", 0
     for number, raw, line, in_code in markdown_lines(path):
         where = f"{relative}:{number}"
         # An XML element can span several lines; read it whole before looking for its version.
         text = f"{carry} {raw.strip()}" if carry else raw
+        if not carry:
+            carry_start = number
         carry = text if UNCLOSED_REFERENCE.search(text) else ""
+        if carry and number - carry_start >= 20:
+            # An element left open must not hide the install commands after it.
+            problems.append(f"{relative}:{carry_start}: package reference element is not closed within 20 lines")
+            carry, text = "", raw
         for pattern in [] if carry else INSTALL:
             for match in pattern.finditer(text):
                 installs += 1
                 groups = match.groupdict()
                 if groups.get("attributes") is not None:
                     values = {name: a or b for name, a, b in ATTRIBUTE.findall(groups["attributes"])}
-                    package, version = values.get("Include") or values.get("Update") or "", values.get("Version")
+                    child = CHILD_VERSION.search(groups.get("body") or "")
+                    package = values.get("Include") or values.get("Update") or ""
+                    version = values.get("Version") or (child and child.group(1))
                 else:
                     package, version = groups["id"], groups.get("version")
                     if version is None and groups.get("rest") is not None:
@@ -285,6 +296,8 @@ for path in files:
             links += 1
             check_link(where, path, target)
 
+    if carry:
+        problems.append(f"{relative}:{carry_start}: package reference element is not closed")
 print(f"checked {len(files)} Markdown files: {installs} package references, {links} links")
 for problem in problems:
     print(f"::error::{problem}")
