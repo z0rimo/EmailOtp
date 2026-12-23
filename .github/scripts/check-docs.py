@@ -11,7 +11,7 @@ Links: a relative link must point to a file or folder in the repository, and an 
 heading or an `id`/`name` in the target file. Links to this repository's main branch on GitHub are checked the same
 way. Other web links are not fetched. Code blocks and inline code are skipped.
 """
-import pathlib, re, sys, unicodedata
+import pathlib, re, sys, unicodedata, urllib.parse
 import xml.etree.ElementTree as ET
 
 root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
@@ -72,7 +72,7 @@ INSTALL = [
     re.compile(r"<PackageReference\s+Include=\"(?P<id>[\w.-]+)\"(?P<rest>[^>]*)"),
     re.compile(r"nuget\.org/packages/(?P<id>[\w.-]+?)(?:/(?P<version>\d[\w.-]*?))?/?(?=[\s)\]\"'>#?]|$)"),
 ]
-VERSION_OPTION = re.compile(r"(?:--version|-v|-Version)\s+\"?([^\s\"]+)\"?|Version=\"([^\"]+)\"")
+VERSION_OPTION = re.compile(r"(?:--version|-v|-Version)\s+[\"']?([^\s\"'`]+)|Version=\"([^\"]+)\"")
 LINK = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 REFERENCE = re.compile(r"^ {0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$")
 HTML_LINK = re.compile(r"<(?:a|img)\s[^>]*?(?:href|src)=\"([^\"]+)\"", re.I)
@@ -136,7 +136,8 @@ def check_link(where, source, target):
         path_part = path_part.split("?")[0]
         target_path = source if not path_part else (
             root / path_part.lstrip("/") if path_part.startswith("/") else source.parent / path_part)
-    target_path = pathlib.Path(re.sub(r"%20", " ", str(target_path))).resolve()
+    target_path = pathlib.Path(urllib.parse.unquote(str(target_path))).resolve()
+    fragment = urllib.parse.unquote(fragment)
     if not target_path.is_relative_to(root):
         problems.append(f"{where}: link leaves the repository: {target}")
         return
