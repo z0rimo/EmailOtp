@@ -68,7 +68,6 @@ if samples_props.exists():
     check_version("samples/Directory.Build.props", "EmailOtpVersion",
                   property_value(samples_props, "EmailOtpVersion"))
 
-COMMENT = re.compile(r"<!--.*?-->")
 QUOTE = re.compile(r"^(?: {0,3}>[ ]?)+")
 LIST_ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d+[.)])\s")
 INDENTED = re.compile(r"^(?: {4}|\t)")
@@ -123,10 +122,24 @@ def inline_link_targets(line):
     return targets
 
 
+def mask_inline_code(line):
+    return INLINE_CODE.sub(lambda match: " " * len(match.group()), line)
+
+
+def strip_emphasis(text):
+    for _ in range(3):
+        text = re.sub(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1", r"\2", text)
+        text = re.sub(r"(?<![\w*])([*_])(?=\S)(.+?)(?<=\S)\1(?![\w*])", r"\2", text)
+    return text
+
+
 def slug(heading):
-    text = re.sub(r"<[^>]+>", "", heading)
-    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = text.replace("`", "").lower()
+    """The anchor GitHub gives a heading: its text without markup, lower case, punctuation removed except - and _,
+    spaces turned into hyphens. Underscores inside code spans are kept."""
+    parts = re.split(r"(`+[^`]*`+)", heading)
+    text = "".join(part.strip("`") if part.startswith("`") else strip_emphasis(part) for part in parts)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text).lower()
     text = "".join(c for c in text if c in " -_" or unicodedata.category(c)[0] in "LNM")
     return text.replace(" ", "-")
 
@@ -135,18 +148,23 @@ def markdown_lines(path):
     """Yields (line number, line without blockquote markers, the same without inline code, inside a code block).
     Fenced blocks (also inside blockquotes) and indented code blocks count as code. An indented line inside a list
     counts as list content, not code. HTML comments, also over several lines, are removed."""
-    fence, previous_blank, indented, in_list, in_comment = None, True, False, False, False
+    fence, previous_blank, indented, in_list, in_comment, comment_line = None, True, False, False, False, 0
     for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         line = QUOTE.sub("", raw)
         if not fence:
+            # Comment markers inside inline code are text, so look for them with the code spans blanked out.
             if in_comment:
-                end = line.find("-->")
+                end = mask_inline_code(line).find("-->")
                 if end < 0:
                     continue
                 line, in_comment = line[end + 3:], False
-            line = COMMENT.sub("", line)
-            if "<!--" in line:
-                line, in_comment = line[:line.index("<!--")], True
+            masked = mask_inline_code(line)
+            while (start := masked.find("<!--")) >= 0:
+                end = masked.find("-->", start + 4)
+                if end < 0:
+                    line, in_comment, comment_line = line[:start], True, number
+                    break
+                line, masked = line[:start] + line[end + 3:], masked[:start] + masked[end + 3:]
         match = FENCE.match(line)
         if fence:
             if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence):
@@ -167,6 +185,8 @@ def markdown_lines(path):
         indented = bool(INDENTED.match(line)) and not in_list and (previous_blank or indented)
         previous_blank = False
         yield number, line, line if indented else INLINE_CODE.sub("", line), indented
+    if in_comment:
+        problems.append(f"{path.relative_to(root)}:{comment_line}: HTML comment is never closed")
 
 
 anchor_cache = {}
