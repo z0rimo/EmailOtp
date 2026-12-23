@@ -18,9 +18,11 @@ on:
 permissions:
   contents: read
 
+# On main every push gets its own complete run, because support is decided from consecutive main runs; a newer push
+# to a pull request cancels the older run.
 concurrency:
-  group: compatibility-${{ github.ref }}
-  cancel-in-progress: true
+  group: compatibility-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DOTNET_NOLOGO: 1
