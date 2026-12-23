@@ -9,7 +9,11 @@ the same limit. Other packages, such as EF Core providers, are not checked.
 
 Links: a relative link must point to a file or folder in the repository, and an anchor (`#...`) must match a
 heading or an `id`/`name` in the target file. Links to this repository's main branch on GitHub are checked the same
-way. Other web links are not fetched. Code blocks and inline code are skipped.
+way. Other web links are not fetched. Links in code blocks and inline code are skipped; install commands are
+checked there too.
+
+This reads Markdown line by line and covers the forms the documents here use (ATX and setext headings, fenced and
+indented code, blockquotes, inline and reference links). It is not a full CommonMark parser.
 """
 import pathlib, re, sys, unicodedata, urllib.parse
 import xml.etree.ElementTree as ET
@@ -64,6 +68,10 @@ if samples_props.exists():
     check_version("samples/Directory.Build.props", "EmailOtpVersion",
                   property_value(samples_props, "EmailOtpVersion"))
 
+QUOTE = re.compile(r"^(?: {0,3}>[ ]?)+")
+LIST_ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d+[.)])\s")
+INDENTED = re.compile(r"^(?: {4}|\t)")
+UNCLOSED_REFERENCE = re.compile(r"<PackageReference\b[^>]*$")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
 INSTALL = [
@@ -120,9 +128,12 @@ def slug(heading):
 
 
 def markdown_lines(path):
-    """Yields (line number, line, line without inline code, inside a code block)."""
-    fence = None
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    """Yields (line number, line without blockquote markers, the same without inline code, inside a code block).
+    Fenced blocks (also inside blockquotes) and indented code blocks count as code. An indented line inside a list
+    counts as list content, not code."""
+    fence, previous_blank, indented, in_list = None, True, False, False
+    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = QUOTE.sub("", raw)
         match = FENCE.match(line)
         if fence:
             if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence):
@@ -130,9 +141,19 @@ def markdown_lines(path):
             yield number, line, line, True
             continue
         if match:
-            fence = match.group(1)
+            fence, previous_blank, indented = match.group(1), False, False
             continue
-        yield number, line, INLINE_CODE.sub("", line), False
+        if not line.strip():
+            previous_blank = True
+            yield number, line, line, indented
+            continue
+        if LIST_ITEM.match(line):
+            in_list = True
+        elif not line.startswith((" ", "\t")):
+            in_list = False
+        indented = bool(INDENTED.match(line)) and not in_list and (previous_blank or indented)
+        previous_blank = False
+        yield number, line, line if indented else INLINE_CODE.sub("", line), indented
 
 
 anchor_cache = {}
@@ -190,10 +211,14 @@ files = sorted(p for p in root.rglob("*.md")
 links = installs = 0
 for path in files:
     relative = path.relative_to(root)
+    carry = ""
     for number, raw, line, in_code in markdown_lines(path):
         where = f"{relative}:{number}"
-        for pattern in INSTALL:
-            for match in pattern.finditer(raw):
+        # An XML element can span several lines; read it whole before looking for its version.
+        text = f"{carry} {raw.strip()}" if carry else raw
+        carry = text if UNCLOSED_REFERENCE.search(text) else ""
+        for pattern in [] if carry else INSTALL:
+            for match in pattern.finditer(text):
                 installs += 1
                 version = match.groupdict().get("version")
                 if version is None and match.groupdict().get("rest") is not None:
