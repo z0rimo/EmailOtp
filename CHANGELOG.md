@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - If sending the code fails and marking it as undelivered fails as well, `RequestAsync` now throws the sending error instead of the database error. The code is never activated either way.
+- An activation that had to wait for a database lock until after the code's delivery deadline is now rolled back: `RequestAsync` throws `EmailOtpConcurrencyException`, as it does when the deadline has already passed, and the current code stays active.
 - EmailOtp no longer stops tracking `EmailOtpChallenge` rows that your own code loaded into the same `DbContext` when it replaces an active code. It only stops tracking the rows it loaded itself.
 
 ## [0.2.1] - 2026-12-22

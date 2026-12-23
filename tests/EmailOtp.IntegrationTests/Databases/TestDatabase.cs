@@ -31,8 +31,9 @@ public abstract class TestDatabase : IAsyncDisposable
 
     /// <summary>The library registered the way an application registers it, on this database.</summary>
     public EmailOtpApp CreateApp(
-        Action<EmailOtpOptions>? options = null, Action<DbContextOptionsBuilder>? configure = null)
-        => new(this, options, configure);
+        Action<EmailOtpOptions>? options = null, Action<DbContextOptionsBuilder>? configure = null,
+        TimeProvider? clock = null)
+        => new(this, options, configure, clock);
 
     /// <summary>Runs a query on a context connection and returns its first value as invariant text.</summary>
     public async Task<string?> ScalarAsync(string sql)
@@ -72,9 +73,12 @@ public sealed class EmailOtpApp : IAsyncDisposable
     private readonly ServiceProvider _services;
 
     internal EmailOtpApp(
-        TestDatabase database, Action<EmailOtpOptions>? options, Action<DbContextOptionsBuilder>? configure)
+        TestDatabase database, Action<EmailOtpOptions>? options, Action<DbContextOptionsBuilder>? configure,
+        TimeProvider? clock)
     {
         var services = new ServiceCollection();
+        if (clock is not null)
+            services.AddSingleton(clock);
         services.AddSingleton(Outbox);
         services.AddScoped(_ => database.CreateContext(configure));
         services.AddEmailOtp(o =>

@@ -14,14 +14,17 @@
   is no longer needed.
   Known limitation: if the connection drops while `VerifyAsync` is saving, a retrying strategy can use up a correct
   code and still return `NotFound`, or count one wrong guess as two. The user can request a new code.
+  Known limitation: `VerifyAsync` checks the expiry before it saves. If that save has to wait for a lock, a correct
+  code can still be accepted after it expired, by as long as the save waited.
 - **Concurrent issuance:** activation supersedes the old code and promotes the new one **atomically in one
   transaction** (a rollback restores the old active if anything fails, so a failed replacement never leaves the
   slot with no code). On SQLite the transaction is **`BEGIN IMMEDIATE`**, which takes write ownership at BEGIN
   so two overlapping same-slot activations serialize there instead of hitting the shared→exclusive lock-upgrade
   deadlock — and the delivery-deadline check is evaluated after that write ownership is held. Tested on
   SQLite (overlapping activations and rollback). Other providers use a normal transaction. Parallel
-  requests for one address are tested on SQL Server and PostgreSQL; whether the deadline check holds while waiting
-  for a lock there is **not covered by automated tests**. Recognized transient-lock / concurrency conflicts are
+  requests for one address are tested on SQL Server and PostgreSQL. The deadline is checked again right before the
+  commit, so an activation that waited for a lock past it is rolled back and the current code stays; this is tested
+  on SQL Server and PostgreSQL. Recognized transient-lock / concurrency conflicts are
   retried (bounded, with jitter); a persistent conflict surfaces as a transient `EmailOtpConcurrencyException`
   (retry the request).
 - **Single-active-slot** is enforced by a **filtered unique index** on `(Email, Purpose) WHERE [Status] = 0`.
