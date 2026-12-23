@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `EmailOtpActivationException`, for a newly issued code that could not be made the active code. It derives from `EmailOtpConcurrencyException`, so existing handlers still catch it.
+
+### Changed
+
+- `EmailOtpConcurrencyException` is no longer sealed.
+
 ## [0.2.2] - 2026-12-23
 
 ### Fixed
