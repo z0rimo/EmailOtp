@@ -79,6 +79,7 @@ LIST_ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d+[.)])\s")
 INDENTED = re.compile(r"^(?: {4}|\t)")
 UNCLOSED_REFERENCE = re.compile(r"<Package(?:Reference|Version)\b[^>]*$")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+LIST_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")  # a fence inside a list item is indented with the item
 INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
 INSTALL = [
     # The options of a command end where the shell starts another one (&&, ||, ;, |).
@@ -93,7 +94,7 @@ INSTALL = [
 VERSION_OPTION = re.compile(r"(?:--version|-v|-Version|-RequiredVersion)(?:\s+|=)[\"']?([^\s\"'`]+)")
 ATTRIBUTE = re.compile(r"\b(Include|Update|Version)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
 LINK_START = re.compile(r"\]\(\s*")
-REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$")
+REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:\s*(?:<([^>]*)>|(\S+))")
 HTML_LINK = re.compile(r"<(?:a|img)\s[^>]*?(?:href|src)=\"([^\"]+)\"", re.I)
 HTML_ID = re.compile(r"<[a-z]+\s[^>]*?(?:id|name)=\"([^\"]+)\"", re.I)
 HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$")
@@ -156,11 +157,11 @@ def markdown_lines(path):
     """Yields (line number, line without blockquote markers, the same without inline code, inside a code block).
     Fenced blocks (also inside blockquotes) and indented code blocks count as code. An indented line inside a list
     counts as list content, not code. HTML comments, also over several lines, are removed."""
-    fence, previous_blank, indented, in_list, in_comment, comment_line = None, True, False, False, False, 0
+    fence, fence_in_list, previous_blank, indented, in_list, in_comment, comment_line = None, False, True, False, False, False, 0
     for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         line = QUOTE.sub("", raw)
         if fence:
-            match = FENCE.match(line)
+            match = (LIST_FENCE if fence_in_list else FENCE).match(line)
             if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence):
                 fence = None
             yield number, line, line, True
@@ -183,9 +184,9 @@ def markdown_lines(path):
                 line, in_comment, comment_line = line[:start], True, number
                 break
             line, masked = line[:start] + line[end + 3:], masked[:start] + masked[end + 3:]
-        match = FENCE.match(line)
+        match = (LIST_FENCE if in_list else FENCE).match(line)
         if match:
-            fence, previous_blank, indented = match.group(1), False, False
+            fence, fence_in_list, previous_blank, indented = match.group(1), in_list, False, False
             continue
         if not line.strip():
             previous_blank = True
@@ -277,7 +278,7 @@ for path in files:
                 check_package(where, package, version)
         if in_code:
             continue
-        for target in inline_link_targets(line) + REFERENCE.findall(line) + HTML_LINK.findall(line):
+        for target in inline_link_targets(line) + [a or b for a, b in REFERENCE.findall(line)] + HTML_LINK.findall(line):
             links += 1
             check_link(where, path, target)
 
