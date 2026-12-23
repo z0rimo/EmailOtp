@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-23
+
 ### Fixed
 
 - If sending the code fails and marking it as undelivered fails as well, `RequestAsync` now throws the sending error instead of the database error. The code is never activated either way.
@@ -57,7 +59,8 @@ Both problems affect `Zolab.EmailOtp.EntityFramework` 0.1.0 and 0.2.0.
 
 First published version, for `net8.0`: emailed one-time codes with a storage-agnostic core and an EF Core store.
 
-[Unreleased]: https://github.com/z0rimo/EmailOtp/compare/v0.2.1...main
+[Unreleased]: https://github.com/z0rimo/EmailOtp/compare/v0.2.2...main
+[0.2.2]: https://www.nuget.org/packages/Zolab.EmailOtp/0.2.2
 [0.2.1]: https://www.nuget.org/packages/Zolab.EmailOtp/0.2.1
 [0.2.0]: https://www.nuget.org/packages/Zolab.EmailOtp/0.2.0
 [0.1.0]: https://www.nuget.org/packages/Zolab.EmailOtp/0.1.0

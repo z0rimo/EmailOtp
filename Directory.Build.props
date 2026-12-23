@@ -24,7 +24,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageTags>email-otp;otp;one-time-password;email;passwordless;magic-code;authentication;2fa;mfa;verification;aspnetcore;dotnet;efcore</PackageTags>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
