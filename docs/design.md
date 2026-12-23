@@ -19,7 +19,7 @@ EmailOtp keeps **one active challenge per `(email, purpose)` slot**. A new code 
 `PendingDelivery` and only **activated after it has been delivered**, superseding the previous code — so a
 slot never has two live codes and an undelivered code is never verifiable. A challenge moves through a
 small lifecycle — `PendingDelivery → Active → (Verified | Superseded | Expired | Locked)`, or
-`PendingDelivery → DeliveryFailed` — and a filtered unique index plus an optimistic-concurrency token keep
+`PendingDelivery → (DeliveryFailed | Expired | Superseded)` — and a filtered unique index plus an optimistic-concurrency token keep
 the single-active invariant under concurrent requests.
 
 Email and purpose are compared **exactly**. The email is normalized first (trimmed and, by default, lower-cased);
@@ -41,7 +41,8 @@ purpose it was issued for, even if the database collation treats another value a
   before activation leaves the previous code intact and never activates an undelivered one; abandoned
   pending rows expire and are removed by `PurgeExpiredAsync`. If delivery is so slow that the pending code's
   delivery deadline has passed, activation is rejected (the pending expires) rather than superseding a newer,
-  still-valid active code.
+  still-valid active code. Likewise, if a code requested later is already active, that code stays and the
+  late one is not activated. Requests are ordered by the issuing instance's clock, so keep instance clocks in sync.
 - Don't echo `FailureReason` **or** `RemainingAttempts` to end users — keep responses generic (see the
   [Quickstart](../README.md#quickstart-aspnet-core--ef-core)). Treat both as logging / metrics / internal-handling only.
 - **Compare exactly in your own code too.** If you look up the account by the verified email, a database collation

@@ -18,7 +18,7 @@ EmailOtp는 **`(email, purpose)` 슬롯당 active challenge를 1개만** 유지�
 `PendingDelivery`로 저장되고 **발송이 성공한 뒤에야 active로 승격**되며 이전 코드를 supersede합니다 —
 그래서 한 슬롯에 살아있는 코드가 둘이 되지 않고, 전달되지 않은 코드는 검증 자체가 불가능합니다.
 challenge 수명주기: `PendingDelivery → Active → (Verified | Superseded | Expired | Locked)`,
-또는 `PendingDelivery → DeliveryFailed`. filtered unique index와 낙관적 동시성 토큰이 동시 요청
+또는 `PendingDelivery → (DeliveryFailed | Expired | Superseded)`. filtered unique index와 낙관적 동시성 토큰이 동시 요청
 환경에서도 single-active 불변식을 보장합니다.
 
 이메일과 purpose는 **정확히 같은지** 비교합니다. 이메일은 먼저 정규화합니다(앞뒤 공백 제거, 기본 설정에서는 소문자
@@ -38,7 +38,8 @@ challenge 수명주기: `PendingDelivery → Active → (Verified | Superseded |
   불가능하며, 성공 시에만 atomic하게 active로 승격됩니다. 활성화 전 크래시나 발송 실패는 이전 코드를
   그대로 두고 미전달 코드를 절대 활성화하지 않습니다. 버려진 pending 행은 만료되어 `PurgeExpiredAsync`로
   제거됩니다. 발송이 너무 느려 pending 코드의 전달 deadline이 지났다면, 활성화는 거부되어(pending이 만료)
-  더 새롭고 유효한 active 코드를 supersede하지 않습니다.
+  더 새롭고 유효한 active 코드를 supersede하지 않습니다. 마찬가지로 나중에 요청한 코드가 이미 active라면 그 코드를
+  유지하고 늦게 온 코드는 활성화하지 않습니다. 요청 순서는 발급한 인스턴스의 시계로 정하므로 인스턴스 시계를 맞춰 두세요.
 - `FailureReason`**뿐 아니라 `RemainingAttempts`도** 사용자에게 그대로 노출하지 마세요 — 응답은 generic하게
   유지합니다([빠른 시작](../../README.ko.md#빠른-시작-aspnet-core--ef-core) 참고). 둘 다 logging / metrics / 내부 처리 용도로만 사용하세요.
 - **애플리케이션 코드에서도 정확히 비교하세요.** 검증된 이메일로 계정을 조회하면 DB 콜레이션 때문에 주소가 다른

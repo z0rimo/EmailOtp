@@ -98,16 +98,28 @@ public abstract class InvariantTests(ITestOutputHelper output) : IAsyncLifetime
         await using var app = _database.CreateApp();
 
         var results = await Task.WhenAll(Enumerable.Range(0, requests)
-            .Select(_ => Task.Run(() => OrConflict(() => app.RequestCodeAsync(Email)))));
+            .Select(_ => Task.Run(async () =>
+            {
+                try { return await app.RequestCodeAsync(Email); }
+                catch (EmailOtpActivationException) { return "refused"; }
+                catch (EmailOtpConcurrencyException) { return null; }
+            })));
 
-        // Conflicts are allowed and counted apart from successes; any other exception fails the test.
-        var succeeded = results.Count(r => r is not null);
+        // Conflicts and refusals are allowed and counted apart from successes; any other exception fails the test.
+        // A refusal is a request whose activation finished after that of a request issued later.
+        var refused = results.Count(r => r == "refused");
         var conflicts = results.Count(r => r is null);
-        _output.WriteLine($"succeeded={succeeded} conflicts={conflicts}");
+        var succeeded = requests - refused - conflicts;
+        _output.WriteLine($"succeeded={succeeded} refused={refused} conflicts={conflicts}");
         Assert.InRange(succeeded, 1, requests);
-        Assert.Equal("1", await _database.ScalarAsync($"SELECT COUNT(*) FROM {Table()} WHERE \"Status\" = 0"));
-        // Each successful request activated its row; only the last one is still active.
-        Assert.Equal($"{succeeded - 1}", await _database.ScalarAsync($"SELECT COUNT(*) FROM {Table()} WHERE \"Status\" = 2"));
+        var rows = Table();
+        Assert.Equal("1", await _database.ScalarAsync($"SELECT COUNT(*) FROM {rows} WHERE \"Status\" = 0"));
+        // Each successful request activated its row and only one is still active; each refused row was ended as
+        // superseded.
+        Assert.Equal($"{succeeded - 1 + refused}", await _database.ScalarAsync($"SELECT COUNT(*) FROM {rows} WHERE \"Status\" = 2"));
+        // The active code is the one issued last among those that were activated or refused.
+        Assert.Equal("0", await _database.ScalarAsync(
+            $"SELECT COUNT(*) FROM {rows} WHERE \"Status\" = 2 AND \"CreatedAt\" > (SELECT \"CreatedAt\" FROM {rows} WHERE \"Status\" = 0)"));
     }
 
     [Fact]

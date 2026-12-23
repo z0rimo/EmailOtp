@@ -11,7 +11,8 @@
 | `ArgumentException` | both | The email or purpose is empty, too long, or the email has no `@`. |
 | `ArgumentException` | `RequestAsync` | The email or purpose comes back from the database changed; see [column types](providers.md). No mail is sent. |
 | `InvalidOperationException` | both | Your `DbContext` did not write the change, or the new row could not be read back because reads go to a [replica that lags behind](providers.md). Fix the configuration; retrying does not help. |
-| `EmailOtpConcurrencyException` | both | A conflict persisted after the built-in retries, or delivery finished after the code's deadline. |
+| `EmailOtpActivationException` | `RequestAsync` | The mail was sent but the code was not activated: delivery finished after the code's deadline, or a code requested later is already active. It derives from `EmailOtpConcurrencyException`. |
+| `EmailOtpConcurrencyException` | both | A conflict persisted after the built-in retries. |
 | Whatever your sender throws | `RequestAsync` | Delivery failed. The new code is not activated. |
 
 If you look up an account before calling `RequestAsync`, handle these so that the response stays the same whether

@@ -153,7 +153,7 @@ public class ContextConfigurationTests : IDisposable
         await store.CreatePendingAsync(new EmailOtpPendingChallenge(id, Email, "login", [1, 2, 3, 4], T0.AddMinutes(1), T0));
         _clock.Advance(TimeSpan.FromMinutes(2));
 
-        await Assert.ThrowsAsync<EmailOtpConcurrencyException>(() => store.ActivateAsync(id, TimeSpan.FromMinutes(10)));
+        await Assert.ThrowsAsync<EmailOtpActivationException>(() => store.ActivateAsync(id, TimeSpan.FromMinutes(10)));
 
         Assert.Equal(EmailOtpChallengeStatus.Expired, Assert.Single(await RowsAsync()).Status);
     }

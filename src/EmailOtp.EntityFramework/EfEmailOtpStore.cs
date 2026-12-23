@@ -170,7 +170,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                     if (pending is not null && (pending.Status == EmailOtpChallengeStatus.Active
                             || (pendingExpiry.Value is { } before && pending.ExpiresAt != before)))
                         return new EmailOtpActivationResult(pending.ExpiresAt);
-                    throw new EmailOtpConcurrencyException("Challenge could not be activated (no longer pending).");
+                    throw new EmailOtpActivationException("Challenge could not be activated (no longer pending).");
                 }
 
                 pendingExpiry.Value = pending.ExpiresAt;
@@ -187,7 +187,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                     pending.RowVersion = NewToken();
                     await SaveAsync(pending, cancellationToken);
                     await tx.CommitAsync(cancellationToken);
-                    throw new EmailOtpConcurrencyException(
+                    throw new EmailOtpActivationException(
                         "Challenge could not be activated: its pending-delivery deadline has passed. Request a new code.");
                 }
 
@@ -202,6 +202,22 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                              && c.Status == EmailOtpChallengeStatus.Active)
                     .ToListAsync(cancellationToken);
                 loaded.AddRange(existing);
+
+                // A code issued later than this one is already active: this activation arrived late. Keep the newer
+                // code and end this one, so an older request can never replace a newer code. Only a row for exactly
+                // the same email and purpose counts; one the database matched only under its own comparison still
+                // gives up the slot, for the reason above.
+                if (existing.Any(c => IsSameSlot(c.Email, c.Purpose, pending.Email, pending.Purpose)
+                                      && IsIssuedLater(c, pending)))
+                {
+                    pending.Status = EmailOtpChallengeStatus.Superseded;
+                    pending.UpdatedAt = now;
+                    pending.RowVersion = NewToken();
+                    await SaveAsync(pending, cancellationToken);
+                    await tx.CommitAsync(cancellationToken);
+                    throw new EmailOtpActivationException(
+                        "Challenge could not be activated: a code issued later is already active. Use that code.");
+                }
 
                 // Not tracked while an old row is saved, so that the consumer's hooks for that save cannot change it.
                 if (existing.Count > 0)
@@ -272,6 +288,14 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
             }
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="other"/> was issued after <paramref name="challenge"/>: a strictly later
+    /// <see cref="EmailOtpChallenge.CreatedAt"/>. With the same time (a clock that did not advance, as a fixed clock in
+    /// tests) the activation that comes later replaces the other, as it always did.
+    /// </summary>
+    internal static bool IsIssuedLater(EmailOtpChallenge other, EmailOtpChallenge challenge)
+        => other.CreatedAt > challenge.CreatedAt;
 
     public async Task<EmailOtpStoreVerificationResult> VerifyAsync(
         string email, string purpose, byte[] candidateHash,

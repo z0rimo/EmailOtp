@@ -270,7 +270,7 @@ public class DeterministicConcurrencyTests : IDisposable
         // A's slow delivery finishes at T0+11 — past A's delivery deadline. Activation must be rejected and
         // must NOT supersede B.
         await using (var ctx = NewContext())
-            await Assert.ThrowsAsync<EmailOtpConcurrencyException>(
+            await Assert.ThrowsAsync<EmailOtpActivationException>(
                 () => NewStore(ctx, T0.AddMinutes(11)).ActivateAsync(a.Id, TimeSpan.FromMinutes(10)));
 
         Assert.Equal(EmailOtpChallengeStatus.Expired, (await RowAsync(a.Id)).Status);   // A expired, not activated
@@ -297,7 +297,7 @@ public class DeterministicConcurrencyTests : IDisposable
         var store = new EfEmailOtpStore<TestEmailOtpDbContext>(actCtx, clock);
 
         // The deadline is rechecked at the write-time clock (T0+11), so activation is rejected.
-        await Assert.ThrowsAsync<EmailOtpConcurrencyException>(
+        await Assert.ThrowsAsync<EmailOtpActivationException>(
             () => store.ActivateAsync(a.Id, TimeSpan.FromMinutes(10)));
         Assert.Equal(EmailOtpChallengeStatus.Expired, (await RowAsync(a.Id)).Status);
     }
@@ -350,7 +350,7 @@ public class DeterministicConcurrencyTests : IDisposable
 
         var clock = new TestTimeProvider(T0);
         await using var actCtx = NewContext(new AdvanceClockOnFirstUpdateInterceptor(clock, TimeSpan.FromMinutes(11)));
-        var ex = await Assert.ThrowsAsync<EmailOtpConcurrencyException>(
+        var ex = await Assert.ThrowsAsync<EmailOtpActivationException>(
             () => new EfEmailOtpStore<TestEmailOtpDbContext>(actCtx, clock).ActivateAsync(pending.Id, TimeSpan.FromMinutes(10)));
 
         // The same outcome as a deadline that had already passed when the activation started.
