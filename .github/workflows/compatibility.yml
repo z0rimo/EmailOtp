@@ -156,8 +156,8 @@ jobs:
       - name: Check that no test was skipped
         run: python3 .github/scripts/check-tests.py test-results/sqlserver 1
 
-  # The PostgreSQL tests on each supported PostgreSQL version, with the lowest and the latest Npgsql provider of
-  # each EF Core version.
+  # The PostgreSQL tests on PostgreSQL 13 to 18, with the lowest and the latest Npgsql provider of each EF Core
+  # version. A version listed here is tested, which does not by itself make it supported.
   postgres:
     name: postgres (${{ matrix.postgres }}, ${{ matrix.tfm }}, Npgsql ${{ matrix.npgsql }}${{ matrix.ef && format(', EF {0}', matrix.ef) || '' }})
     runs-on: ubuntu-latest
@@ -168,6 +168,14 @@ jobs:
         # Npgsql 8.0.11 and 9.0.4 are both the lowest and the latest of their versions. Npgsql 10.0.4 needs newer
         # Microsoft.Extensions packages than EF Core 10.0.9 brings, so its rows use the latest EF Core 10 too.
         include:
+          - { postgres: '13.23', tfm: net8.0, npgsql: 8.0.11 }
+          - { postgres: '13.23', tfm: net9.0, npgsql: 9.0.4 }
+          - { postgres: '13.23', tfm: net10.0, npgsql: 10.0.1 }
+          - { postgres: '13.23', tfm: net10.0, npgsql: 10.0.4, ef: 10.0.16, pkcs: 10.0.13 }
+          - { postgres: '14.25', tfm: net8.0, npgsql: 8.0.11 }
+          - { postgres: '14.25', tfm: net9.0, npgsql: 9.0.4 }
+          - { postgres: '14.25', tfm: net10.0, npgsql: 10.0.1 }
+          - { postgres: '14.25', tfm: net10.0, npgsql: 10.0.4, ef: 10.0.16, pkcs: 10.0.13 }
           - { postgres: '15.20', tfm: net8.0, npgsql: 8.0.11 }
           - { postgres: '15.20', tfm: net9.0, npgsql: 9.0.4 }
           - { postgres: '15.20', tfm: net10.0, npgsql: 10.0.1 }
