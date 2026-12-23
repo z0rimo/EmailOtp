@@ -79,7 +79,9 @@ LIST_ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d+[.)])\s")
 INDENTED = re.compile(r"^(?: {4}|\t)")
 # An element whose start tag is not finished yet, or that is open and not yet closed (its version may be a child).
 UNCLOSED_REFERENCE = re.compile(
-    r"<Package(?:Reference|Version)\b(?:[^>]*$|[^>]*(?<!/)>(?:(?!</Package(?:Reference|Version)>).)*$)")
+    r"<Package(?:Reference|Version)(?:$|\s[^>]*$|\s[^>]*(?<!/)>(?:(?!</Package(?:Reference|Version)>).)*$)")
+# A shell line that continues on the next one (bash \, PowerShell `, cmd ^).
+CONTINUED = re.compile(r"\s[\\`^]\s*$")
 CHILD_VERSION = re.compile(r"<Version>\s*([^<\s]+)\s*</Version>")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 LIST_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")  # a fence inside a list item is indented with the item
@@ -270,7 +272,10 @@ for path in files:
         text = f"{carry} {raw.strip()}" if carry else raw
         if not carry:
             carry_start = number
-        carry = text if UNCLOSED_REFERENCE.search(text) else ""
+        if in_code and CONTINUED.search(text):
+            carry = CONTINUED.sub("", text)
+        else:
+            carry = text if UNCLOSED_REFERENCE.search(text) else ""
         if carry and number - carry_start >= 20:
             # An element left open must not hide the install commands after it.
             problems.append(f"{relative}:{carry_start}: package reference element is not closed within 20 lines")
