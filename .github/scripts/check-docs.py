@@ -2,9 +2,10 @@
 
 usage: check-docs.py [repo-root]
 
-Install commands: every `dotnet add package`, `Install-Package`, `<PackageReference>` and NuGet package link that
-names an EmailOtp package must use one of the package IDs built from src/ (for example `Zolab.EmailOtp`), and a
-version it pins must not be newer than the version in Directory.Build.props. The version the samples use is held to
+Install commands: every `dotnet add package`, `dotnet package add`, `Install-Package`, `#:package`,
+`<PackageReference>`, `<PackageVersion>` and NuGet package link that names an EmailOtp package must use one of the
+package IDs built from src/ (for example `Zolab.EmailOtp`), and a version it pins must not be newer than the version
+in Directory.Build.props. A floating version or a range is held to its lowest version. The version the samples use is held to
 the same limit. Other packages, such as EF Core providers, are not checked.
 
 Links: a relative link must point to a file or folder in the repository, and an anchor (`#...`) must match a
@@ -47,9 +48,14 @@ def check_version(where, package, version):
         return
     parsed = version_tuple(version)
     if parsed is None:
-        if not re.fullmatch(r"[\d.*\[\](), -]+", version):
-            problems.append(f"{where}: {package} has a version that cannot be read: {version}")
-        return
+        # A floating version (0.2.*) or a range ([0.2.0,0.3.0)) is held to its lowest version, with * read as 0.
+        lowest = re.match(r"^[\[(]?\s*(\d+(?:\.(?:\d+|\*)){0,3})", version) if re.fullmatch(r"[\d.*\[\](), -]+", version) else None
+        if not lowest:
+            if not re.fullmatch(r"[\[(]\s*,.*", version):
+                problems.append(f"{where}: {package} has a version that cannot be read: {version}")
+            return
+        numbers = [int(n) if n != "*" else 0 for n in lowest.group(1).split(".")]
+        parsed = tuple((numbers + [0, 0, 0])[:3])
     if parsed > version_tuple(repo_version):
         problems.append(f"{where}: {package} {version} is newer than the repository version {repo_version}")
 
@@ -71,18 +77,20 @@ if samples_props.exists():
 QUOTE = re.compile(r"^(?: {0,3}>[ ]?)+")
 LIST_ITEM = re.compile(r"^ {0,3}(?:[-*+]|\d+[.)])\s")
 INDENTED = re.compile(r"^(?: {4}|\t)")
-UNCLOSED_REFERENCE = re.compile(r"<PackageReference\b[^>]*$")
+UNCLOSED_REFERENCE = re.compile(r"<Package(?:Reference|Version)\b[^>]*$")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
 INSTALL = [
     # The options of a command end where the shell starts another one (&&, ||, ;, |).
     re.compile(r"dotnet\s+add\s+(?:\S+\s+)?package\s+(?P<id>[\w.-]+)(?P<rest>[^&;|]*)"),
+    re.compile(r"dotnet\s+package\s+add\s+(?P<id>[\w.-]+)(?:@(?P<version>[^\s&;|`]+))?(?P<rest>[^&;|]*)"),
+    re.compile(r"#:package\s+(?P<id>[\w.-]+)(?:@(?P<version>[^\s`]+))?"),
     re.compile(r"Install-Package\s+(?P<id>[\w.-]+)(?P<rest>[^&;|]*)"),
     # Attributes may come in any order; the ID is read from Include (or Update) below.
-    re.compile(r"<PackageReference\b(?P<attributes>[^>]*)"),
+    re.compile(r"<Package(?:Reference|Version)\b(?P<attributes>[^>]*)"),
     re.compile(r"nuget\.org/packages/(?P<id>[\w.-]+?)(?:/(?P<version>\d[\w.-]*?))?/?(?=[\s)\]\"'>#?]|$)"),
 ]
-VERSION_OPTION = re.compile(r"(?:--version|-v|-Version)\s+[\"']?([^\s\"'`]+)")
+VERSION_OPTION = re.compile(r"(?:--version|-v|-Version|-RequiredVersion)(?:\s+|=)[\"']?([^\s\"'`]+)")
 ATTRIBUTE = re.compile(r"\b(Include|Update|Version)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
 LINK_START = re.compile(r"\]\(\s*")
 REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$")
@@ -151,27 +159,31 @@ def markdown_lines(path):
     fence, previous_blank, indented, in_list, in_comment, comment_line = None, True, False, False, False, 0
     for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         line = QUOTE.sub("", raw)
-        if not fence:
-            # An opener inside inline code is text, so openers are looked for with code spans blanked out. Inside a
-            # comment, backticks are text, so the closer is looked for in the line as written.
-            if in_comment:
-                end = line.find("-->")
-                if end < 0:
-                    continue
-                line, in_comment = line[end + 3:], False
-            masked = mask_inline_code(line)
-            while (start := masked.find("<!--")) >= 0:
-                end = line.find("-->", start + 4)
-                if end < 0:
-                    line, in_comment, comment_line = line[:start], True, number
-                    break
-                line, masked = line[:start] + line[end + 3:], masked[:start] + masked[end + 3:]
-        match = FENCE.match(line)
         if fence:
+            match = FENCE.match(line)
             if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence):
                 fence = None
             yield number, line, line, True
             continue
+        if in_comment:
+            # Inside a comment, backticks are text, so the closer is looked for in the line as written.
+            end = line.find("-->")
+            if end < 0:
+                continue
+            line, in_comment, indented = line[end + 3:], False, False
+        elif line.strip() and INDENTED.match(line) and not in_list and (previous_blank or indented):
+            indented, previous_blank = True, False
+            yield number, line, line, True
+            continue
+        # An opener inside inline code is text, so openers are looked for with code spans blanked out.
+        masked = mask_inline_code(line)
+        while (start := masked.find("<!--")) >= 0:
+            end = line.find("-->", start + 4)
+            if end < 0:
+                line, in_comment, comment_line = line[:start], True, number
+                break
+            line, masked = line[:start] + line[end + 3:], masked[:start] + masked[end + 3:]
+        match = FENCE.match(line)
         if match:
             fence, previous_blank, indented = match.group(1), False, False
             continue
@@ -183,9 +195,8 @@ def markdown_lines(path):
             in_list = True
         elif not line.startswith((" ", "\t")):
             in_list = False
-        indented = bool(INDENTED.match(line)) and not in_list and (previous_blank or indented)
-        previous_blank = False
-        yield number, line, line if indented else INLINE_CODE.sub("", line), indented
+        indented, previous_blank = False, False
+        yield number, line, INLINE_CODE.sub("", line), False
     if in_comment:
         problems.append(f"{path.relative_to(root)}:{comment_line}: HTML comment is never closed")
 
@@ -260,7 +271,7 @@ for path in files:
                     package, version = values.get("Include") or values.get("Update") or "", values.get("Version")
                 else:
                     package, version = groups["id"], groups.get("version")
-                    if groups.get("rest") is not None:
+                    if version is None and groups.get("rest") is not None:
                         option = VERSION_OPTION.search(groups["rest"])
                         version = option and option.group(1)
                 check_package(where, package, version)
