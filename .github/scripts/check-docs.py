@@ -1,0 +1,176 @@
+"""Fails a CI step if the Markdown files show a wrong install command or a broken link.
+
+usage: check-docs.py [repo-root]
+
+Install commands: every `dotnet add package`, `Install-Package`, `<PackageReference>` and NuGet package link that
+names an EmailOtp package must use one of the package IDs built from src/ (for example `Zolab.EmailOtp`), and a
+version it pins must not be newer than the version in Directory.Build.props. The version the samples use is held to
+the same limit. Other packages, such as EF Core providers, are not checked.
+
+Links: a relative link must point to a file or folder in the repository, and an anchor (`#...`) must match a
+heading or an `id`/`name` in the target file. Links to this repository's main branch on GitHub are checked the same
+way. Other web links are not fetched. Code blocks and inline code are skipped.
+"""
+import pathlib, re, sys, unicodedata
+import xml.etree.ElementTree as ET
+
+root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+problems = []
+
+
+def version_tuple(text):
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?", text)
+    return tuple(int(part) for part in match.groups()) if match else None
+
+
+def property_value(path, name):
+    element = ET.parse(path).getroot().find(f"PropertyGroup/{name}")
+    return element.text.strip() if element is not None and element.text else None
+
+
+repo_version = property_value(root / "Directory.Build.props", "Version")
+if version_tuple(repo_version or "") is None:
+    sys.exit(f"Directory.Build.props: no usable <Version> ({repo_version!r})")
+package_ids = sorted(property_value(p, "PackageId") for p in root.glob("src/*/*.csproj")
+                     if property_value(p, "PackageId"))
+if not package_ids:
+    sys.exit("src/: no project sets <PackageId>")
+print(f"repository version {repo_version}; packages {', '.join(package_ids)}")
+
+
+def check_version(where, package, version):
+    if not version or "$(" in version:
+        return
+    parsed = version_tuple(version)
+    if parsed is None:
+        if not re.fullmatch(r"[\d.*\[\](), -]+", version):
+            problems.append(f"{where}: {package} has a version that cannot be read: {version}")
+        return
+    if parsed > version_tuple(repo_version):
+        problems.append(f"{where}: {package} {version} is newer than the repository version {repo_version}")
+
+
+def check_package(where, package, version=None):
+    if "emailotp" not in package.lower():
+        return
+    if package not in package_ids:
+        problems.append(f"{where}: unknown package ID {package} (expected one of {', '.join(package_ids)})")
+        return
+    check_version(where, package, version)
+
+
+samples_props = root / "samples" / "Directory.Build.props"
+if samples_props.exists():
+    check_version("samples/Directory.Build.props", "EmailOtpVersion",
+                  property_value(samples_props, "EmailOtpVersion"))
+
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
+INSTALL = [
+    re.compile(r"dotnet\s+add\s+(?:\S+\s+)?package\s+(?P<id>[\w.-]+)(?P<rest>.*)"),
+    re.compile(r"Install-Package\s+(?P<id>[\w.-]+)(?P<rest>.*)"),
+    re.compile(r"<PackageReference\s+Include=\"(?P<id>[\w.-]+)\"(?P<rest>[^>]*)"),
+    re.compile(r"nuget\.org/packages/(?P<id>[\w.-]+?)(?:/(?P<version>\d[\w.-]*?))?/?(?=[\s)\]\"'>#?]|$)"),
+]
+VERSION_OPTION = re.compile(r"(?:--version|-v|-Version)\s+\"?([^\s\"]+)\"?|Version=\"([^\"]+)\"")
+LINK = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+REFERENCE = re.compile(r"^ {0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$")
+HTML_LINK = re.compile(r"<(?:a|img)\s[^>]*?(?:href|src)=\"([^\"]+)\"", re.I)
+HTML_ID = re.compile(r"<[a-z]+\s[^>]*?(?:id|name)=\"([^\"]+)\"", re.I)
+HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$")
+OWN_REPO = re.compile(r"https://github\.com/z0rimo/EmailOtp/(?:blob|tree)/main/([^?#]*)(#.*)?$")
+
+
+def slug(heading):
+    text = re.sub(r"<[^>]+>", "", heading)
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = text.replace("`", "").lower()
+    text = "".join(c for c in text if c in " -_" or unicodedata.category(c)[0] in "LNM")
+    return text.replace(" ", "-")
+
+
+def markdown_lines(path):
+    """Yields (line number, line, line without inline code, inside a code block)."""
+    fence = None
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        match = FENCE.match(line)
+        if fence:
+            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence):
+                fence = None
+            yield number, line, line, True
+            continue
+        if match:
+            fence = match.group(1)
+            continue
+        yield number, line, INLINE_CODE.sub("", line), False
+
+
+anchor_cache = {}
+
+
+def anchors(path):
+    if path not in anchor_cache:
+        found, counts = set(), {}
+        for _, line, _, in_code in markdown_lines(path):
+            if in_code:
+                continue
+            found.update(HTML_ID.findall(line))
+            heading = HEADING.match(line)
+            if heading:
+                base = slug(heading.group(1))
+                count = counts.get(base, 0)
+                counts[base] = count + 1
+                found.add(base if count == 0 else f"{base}-{count}")
+        anchor_cache[path] = found
+    return anchor_cache[path]
+
+
+def check_link(where, source, target):
+    own = OWN_REPO.match(target)
+    if own:
+        target_path, fragment = root / own.group(1), (own.group(2) or "")[1:]
+    elif re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I) or target.startswith("//"):
+        return
+    else:
+        path_part, _, fragment = target.partition("#")
+        path_part = path_part.split("?")[0]
+        target_path = source if not path_part else (
+            root / path_part.lstrip("/") if path_part.startswith("/") else source.parent / path_part)
+    target_path = pathlib.Path(re.sub(r"%20", " ", str(target_path))).resolve()
+    if not target_path.is_relative_to(root):
+        problems.append(f"{where}: link leaves the repository: {target}")
+        return
+    if not target_path.exists():
+        problems.append(f"{where}: link target does not exist: {target}")
+        return
+    if fragment and target_path.suffix.lower() == ".md":
+        if fragment.lower() not in {a.lower() for a in anchors(target_path)}:
+            problems.append(f"{where}: anchor #{fragment} is not in {target_path.relative_to(root)}")
+
+
+files = sorted(p for p in root.rglob("*.md")
+               if not any(part.startswith(".") and part != ".github" or part in ("bin", "obj", "node_modules")
+                          for part in p.relative_to(root).parts))
+links = installs = 0
+for path in files:
+    relative = path.relative_to(root)
+    for number, raw, line, in_code in markdown_lines(path):
+        where = f"{relative}:{number}"
+        for pattern in INSTALL:
+            for match in pattern.finditer(raw):
+                installs += 1
+                version = match.groupdict().get("version")
+                if version is None and match.groupdict().get("rest") is not None:
+                    option = VERSION_OPTION.search(match.group("rest"))
+                    version = option and (option.group(1) or option.group(2))
+                check_package(where, match.group("id"), version)
+        if in_code:
+            continue
+        for target in LINK.findall(line) + REFERENCE.findall(line) + HTML_LINK.findall(line):
+            links += 1
+            check_link(where, path, target)
+
+print(f"checked {len(files)} Markdown files: {installs} package references, {links} links")
+for problem in problems:
+    print(f"::error::{problem}")
+sys.exit(1 if problems else 0)
