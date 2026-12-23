@@ -1,9 +1,9 @@
 name: Compatibility
 
 # Wider than CI: newer EF Core and Npgsql versions than the minimums CI uses, EF Core 9 on .NET 8 (which the
-# net8.0 build of the EF package allows), several SQL Server and PostgreSQL versions, and the tests run against packed packages instead of the projects. The rows are in
-# .github/compatibility-matrix.json; their versions are pinned so that a run is reproducible. Update them in a pull
-# request of their own.
+# net8.0 build of the EF package allows), several SQL Server and PostgreSQL versions, and the tests run against
+# packed packages instead of the projects. The rows are in .github/compatibility-matrix.json; their versions are
+# pinned so that a run is reproducible. Update them in a pull request of their own.
 #
 # It runs in full on a pull request that changes the workflow or the rows, and by hand: before a release on the
 # commit to release, and when a change needs it (a database provider, EF Core dependency, migration, concurrency or
