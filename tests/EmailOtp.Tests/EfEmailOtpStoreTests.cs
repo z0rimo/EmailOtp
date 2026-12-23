@@ -317,6 +317,27 @@ public class EfEmailOtpStoreTests : IDisposable
         Assert.Contains("fresh-active@example.com", remaining);
     }
 
+    [Fact]
+    public async Task Purge_leaves_the_rows_the_context_tracks_as_they_were()
+    {
+        await AddRawAsync("expired@example.com", T0.AddMinutes(-1), EmailOtpChallengeStatus.Superseded);
+        await AddRawAsync("fresh@example.com", T0.AddMinutes(10), EmailOtpChallengeStatus.Active);
+
+        await using var ctx = NewContext();
+        var tracked = await ctx.Set<EmailOtpChallenge>().AsTracking().SingleAsync(c => c.Email == "fresh@example.com");
+        var added = RawEntity("unsaved@example.com", T0.AddMinutes(-1), EmailOtpChallengeStatus.Superseded);
+        ctx.Set<EmailOtpChallenge>().Add(added);
+
+        Assert.Equal(1, await NewStore(ctx).PurgeExpiredAsync(T0));
+
+        // One DELETE statement: nothing is loaded, tracked or saved through the context.
+        Assert.Equal(EntityState.Unchanged, ctx.Entry(tracked).State);
+        Assert.Equal(EntityState.Added, ctx.Entry(added).State);
+        Assert.Equal(2, ctx.ChangeTracker.Entries().Count());
+        await using var verify = NewContext();
+        Assert.Equal(["fresh@example.com"], await verify.Set<EmailOtpChallenge>().AsNoTracking().Select(c => c.Email).ToListAsync());
+    }
+
     private async Task AddRawAsync(string email, DateTimeOffset expiresAt, EmailOtpChallengeStatus status)
     {
         await using var ctx = NewContext();
