@@ -1,0 +1,18 @@
+# 확장하기
+
+[문서 목차(영어)](../INDEX.md) | [English](../extending.md)
+
+모든 것이 합리적인 기본 구현을 가진 인터페이스입니다. 기본 구현 클래스는 internal이며 `AddEmailOtp()` /
+`UseEntityFramework()`가 대신 등록합니다. 교체하려면 해당 인터페이스의 사용자 구현을 등록하세요(나중 등록이 우선).
+
+| 인터페이스                  | 내장 기본 구현                            | 교체 예시 |
+|-----------------------------|-------------------------------------------|-----------|
+| `IEmailOtpStore`            | EF Core (`UseEntityFramework<TContext>`)  | Dapper, Redis, … |
+| `IEmailOtpSender`           | *(직접 제공)*                             | SMTP, SES, SMS, 콘솔 |
+| `IEmailOtpCodeGenerator`    | 숫자 코드                                 | 영숫자, 사용자 지정 길이 |
+| `IEmailOtpHasher`           | HMAC-SHA256 + pepper                       | 사용자 지정 KDF |
+| `IEmailOtpEmailNormalizer`  | trim + lower-invariant                    | 사용자 지정 정규화 |
+
+`IEmailOtpStore`에는 만료 row 정기 정리를 위한 `PurgeExpiredAsync(now)`도 있습니다. store를 직접 만든다면
+`VerifyAsync`는 이메일과 purpose를 정확히 비교해야 하고, `CreatePendingAsync`는 받은 그대로 저장할 수 없으면 예외를
+던져야 합니다.
