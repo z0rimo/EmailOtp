@@ -57,4 +57,7 @@
   값을 쓰는 경우는 예외입니다. 해당하는 것이 있으면, 그런 처리가 없는 `DbContext`를 EmailOtp 전용으로 쓰세요.
 - **`PurgeExpiredAsync(now)`** 는 **감사 로그 보존용이 아니라 maintenance cleanup**입니다. status와 무관하게
   `ExpiresAt <= now`인 모든 challenge를 삭제합니다(만료된 active 행 포함). 만료되지 않은 행은 유지됩니다.
-  백그라운드 작업에서 주기적으로 호출하고, 이력이 필요하면 별도로 감사 로그를 남기세요.
+  백그라운드 작업에서 주기적으로 호출하고, 이력이 필요하면 별도로 감사 로그를 남기세요. EF Core를 통해 `DELETE` 한
+  문장(`ExecuteDeleteAsync`)으로 실행하므로 전역 쿼리 필터가 적용되고, `DbContext`가 추적 중인 행은 건드리지 않습니다.
+  0.3.0부터는 .NET 8 앱이 EF Core 9를 쓸 때도 동작합니다(메서드를 리플렉션으로 한 번 찾음). Trimming과 Native AOT는
+  시험하지 않았습니다.
