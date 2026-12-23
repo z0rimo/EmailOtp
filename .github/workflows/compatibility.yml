@@ -159,30 +159,31 @@ jobs:
   # The PostgreSQL tests on each supported PostgreSQL version, with the lowest and the latest Npgsql provider of
   # each EF Core version.
   postgres:
-    name: postgres (${{ matrix.postgres }}, ${{ matrix.tfm }}, Npgsql ${{ matrix.npgsql }})
+    name: postgres (${{ matrix.postgres }}, ${{ matrix.tfm }}, Npgsql ${{ matrix.npgsql }}${{ matrix.ef && format(', EF {0}', matrix.ef) || '' }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        # Npgsql 8.0.11 and 9.0.4 are both the lowest and the latest of their versions.
+        # Npgsql 8.0.11 and 9.0.4 are both the lowest and the latest of their versions. Npgsql 10.0.4 needs newer
+        # Microsoft.Extensions packages than EF Core 10.0.9 brings, so its rows use the latest EF Core 10 too.
         include:
           - { postgres: '15.20', tfm: net8.0, npgsql: 8.0.11 }
           - { postgres: '15.20', tfm: net9.0, npgsql: 9.0.4 }
           - { postgres: '15.20', tfm: net10.0, npgsql: 10.0.1 }
-          - { postgres: '15.20', tfm: net10.0, npgsql: 10.0.4 }
+          - { postgres: '15.20', tfm: net10.0, npgsql: 10.0.4, ef: 10.0.16, pkcs: 10.0.13 }
           - { postgres: '16.16', tfm: net8.0, npgsql: 8.0.11 }
           - { postgres: '16.16', tfm: net9.0, npgsql: 9.0.4 }
           - { postgres: '16.16', tfm: net10.0, npgsql: 10.0.1 }
-          - { postgres: '16.16', tfm: net10.0, npgsql: 10.0.4 }
+          - { postgres: '16.16', tfm: net10.0, npgsql: 10.0.4, ef: 10.0.16, pkcs: 10.0.13 }
           - { postgres: '17.12', tfm: net8.0, npgsql: 8.0.11 }
           - { postgres: '17.12', tfm: net9.0, npgsql: 9.0.4 }
           - { postgres: '17.12', tfm: net10.0, npgsql: 10.0.1 }
-          - { postgres: '17.12', tfm: net10.0, npgsql: 10.0.4 }
+          - { postgres: '17.12', tfm: net10.0, npgsql: 10.0.4, ef: 10.0.16, pkcs: 10.0.13 }
           - { postgres: '18.7', tfm: net8.0, npgsql: 8.0.11 }
           - { postgres: '18.7', tfm: net9.0, npgsql: 9.0.4 }
           - { postgres: '18.7', tfm: net10.0, npgsql: 10.0.1 }
-          - { postgres: '18.7', tfm: net10.0, npgsql: 10.0.4 }
+          - { postgres: '18.7', tfm: net10.0, npgsql: 10.0.4, ef: 10.0.16, pkcs: 10.0.13 }
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}
@@ -192,7 +193,10 @@ jobs:
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 24
     env:
       EMAILOTP_TEST_POSTGRESQL: Host=localhost;Username=postgres;Password=Throwaway-${{ github.run_id }}
-      VERSIONS: -p:TargetFrameworks=${{ matrix.tfm }} -p:NpgsqlEfVersion=${{ matrix.npgsql }}
+      VERSIONS: >-
+        -p:TargetFrameworks=${{ matrix.tfm }} -p:NpgsqlEfVersion=${{ matrix.npgsql }}
+        ${{ matrix.ef && format('-p:TestEfVersion={0} -p:TestDiVersion={0}', matrix.ef) || '' }}
+        ${{ matrix.pkcs && format('-p:TestPkcsVersion={0}', matrix.pkcs) || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
