@@ -2,6 +2,8 @@
   {"scope": "ef", "name": "ef (net8.0 EF 8 latest)", "tfm": "net8.0", "ef": "8.0.34", "di": "8.0.1", "npgsql": "8.0.11", "sqlserver": "2022-CU27-ubuntu-22.04", "postgres": "17.6"},
   {"scope": "ef", "name": "ef (net9.0 EF 9 latest)", "tfm": "net9.0", "ef": "9.0.23", "di": "9.0.23", "npgsql": "9.0.4", "sqlserver": "2022-CU27-ubuntu-22.04", "postgres": "17.6"},
   {"scope": "ef", "name": "ef (net10.0 EF 10 latest)", "tfm": "net10.0", "ef": "10.0.16", "di": "10.0.16", "npgsql": "10.0.4", "sqlserver": "2022-CU27-ubuntu-22.04", "postgres": "17.6", "pkcs": "10.0.13"},
+  {"scope": "ef", "name": "ef (net8.0 EF 9 lowest)", "tfm": "net8.0", "ef": "9.0.17", "di": "9.0.17", "npgsql": "9.0.4", "sqlserver": "2022-CU27-ubuntu-22.04", "postgres": "17.6"},
+  {"scope": "ef", "name": "ef (net8.0 EF 9 latest)", "tfm": "net8.0", "ef": "9.0.23", "di": "9.0.23", "npgsql": "9.0.4", "sqlserver": "2022-CU27-ubuntu-22.04", "postgres": "17.6"},
   {"scope": "sqlserver", "name": "sqlserver (2019-CU32-ubuntu-20.04, SQL_Latin1_General_CP1_CI_AS)", "tfm": "net10.0", "sqlserver": "2019-CU32-ubuntu-20.04", "collation": "SQL_Latin1_General_CP1_CI_AS"},
   {"scope": "sqlserver", "name": "sqlserver (2022-CU27-ubuntu-22.04, SQL_Latin1_General_CP1_CI_AS)", "tfm": "net10.0", "sqlserver": "2022-CU27-ubuntu-22.04", "collation": "SQL_Latin1_General_CP1_CI_AS"},
   {"scope": "sqlserver", "name": "sqlserver (2025-CU11-ubuntu-24.04, SQL_Latin1_General_CP1_CI_AS)", "tfm": "net10.0", "sqlserver": "2025-CU11-ubuntu-24.04", "collation": "SQL_Latin1_General_CP1_CI_AS"},

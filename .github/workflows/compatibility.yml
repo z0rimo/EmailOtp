@@ -1,7 +1,7 @@
 name: Compatibility
 
-# Wider than CI: newer EF Core and Npgsql versions than the minimums CI uses, several SQL Server and PostgreSQL
-# versions, and the tests run against packed packages instead of the projects. The rows are in
+# Wider than CI: newer EF Core and Npgsql versions than the minimums CI uses, EF Core 9 on .NET 8 (which the
+# net8.0 build of the EF package allows), several SQL Server and PostgreSQL versions, and the tests run against packed packages instead of the projects. The rows are in
 # .github/compatibility-matrix.json; their versions are pinned so that a run is reproducible. Update them in a pull
 # request of their own.
 #
