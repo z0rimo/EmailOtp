@@ -38,23 +38,46 @@ internal static class Baseline
     }
 }
 
-/// <summary>Built from the model alone; no server is needed.</summary>
+/// <summary>
+/// Built from the model alone; no server is needed. Every way of adding the mapping must give the recorded schema:
+/// the positional overload as 0.2.x applications call it, and the options overload. On PostgreSQL the 0.2.x schema
+/// was made with an explicit filter; the filter chosen automatically must give the same schema.
+/// </summary>
 public class SchemaBaselineTests
 {
+    private const string PostgreSqlFilter = "\"Status\" = 0";
+
     [Theory]
-    [InlineData("sqlite")]
-    [InlineData("sqlserver")]
-    [InlineData("postgresql")]
-    public void Model_and_schema_match_0_2_0(string provider)
+    [InlineData("sqlite", "positional")]
+    [InlineData("sqlite", "options-null")]
+    [InlineData("sqlite", "options-empty")]
+    [InlineData("sqlserver", "positional")]
+    [InlineData("sqlserver", "options-null")]
+    [InlineData("sqlserver", "options-empty")]
+    [InlineData("postgresql", "positional-filter")]
+    [InlineData("postgresql", "options-filter")]
+    [InlineData("postgresql", "positional")]
+    [InlineData("postgresql", "options-null")]
+    public void Model_and_schema_match_0_2_0(string provider, string mapping)
     {
-        var builder = new DbContextOptionsBuilder<TestDbContext>();
+        Action<ModelBuilder> map = mapping switch
+        {
+            "positional" => b => b.AddEmailOtp(),
+            "positional-filter" => b => b.AddEmailOtp(activeIndexFilter: PostgreSqlFilter),
+            "options-null" => b => b.AddEmailOtp(configure: null),
+            "options-empty" => b => b.AddEmailOtp(_ => { }),
+            "options-filter" => b => b.AddEmailOtp(o => o.ActiveIndexFilter = PostgreSqlFilter),
+            _ => throw new ArgumentOutOfRangeException(nameof(mapping)),
+        };
+        var builder = new DbContextOptionsBuilder<MappingDbContext>();
         _ = provider switch
         {
             "sqlite" => builder.UseSqlite("Data Source=unused"),
             "sqlserver" => builder.UseSqlServer("Server=unused"),
             _ => builder.UseNpgsql("Host=unused"),
         };
-        using var context = new TestDbContext(builder.Options, provider == "postgresql" ? "\"Status\" = 0" : null);
+        builder.ReplaceService<IModelCacheKeyFactory, MappingDbContext.KeyFactory>();
+        using var context = new MappingDbContext(builder.Options, map);
         var model = context.GetService<IDesignTimeModel>().Model;
 
         var text = new StringBuilder();
@@ -69,6 +92,20 @@ public class SchemaBaselineTests
         }
         text.AppendLine().Append(context.Database.GenerateCreateScript());
         Baseline.Check($"schema-{provider}.txt", text.ToString());
+    }
+
+    private sealed class MappingDbContext(DbContextOptions<MappingDbContext> options, Action<ModelBuilder> map)
+        : DbContext(options)
+    {
+        private readonly object _key = new();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) => map(modelBuilder);
+
+        // Each instance builds its own model, so each case is checked with its own mapping.
+        public sealed class KeyFactory : IModelCacheKeyFactory
+        {
+            public object Create(DbContext context, bool designTime) => (((MappingDbContext)context)._key, designTime);
+        }
     }
 }
 

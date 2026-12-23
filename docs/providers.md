@@ -4,7 +4,7 @@
 
 - **Tested databases:** CI on the `main` branch runs integration tests on net8.0, net9.0 and net10.0 against
   **SQL Server 2022** (with `READ_COMMITTED_SNAPSHOT` off and on), **PostgreSQL 17** (with the index filter shown
-  below) and **SQLite**. They cover one-time use, replacement by a newer code, the attempt limit, and parallel
+  below, passed explicitly) and **SQLite**. They cover one-time use, replacement by a newer code, the attempt limit, and parallel
   requests and verifications. A release can only be published from a commit that passed them.
   **Other databases and versions are untested**: they may work, but that is unverified.
 - **Retrying execution strategies** such as `EnableRetryOnFailure` work (tested on SQL Server and PostgreSQL). After
@@ -29,10 +29,12 @@
   (retry the request).
 - **Single-active-slot** is enforced by a **filtered unique index** on `(Email, Purpose) WHERE [Status] = 0`.
   This requires a provider that supports partial/filtered unique indexes — SQLite and SQL Server emit it as
-  written. PostgreSQL supports partial indexes but quotes identifiers differently, so pass a
-  provider-appropriate filter:
+  written. PostgreSQL supports partial indexes but quotes identifiers differently. After 0.2.2 the filter is chosen
+  for PostgreSQL (`"Status" = 0`); 0.2.2 and earlier need it passed explicitly. A filter you pass is always used as
+  given, so pass one for any other provider that needs a different syntax:
   ```csharp
-  modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0"); // e.g. PostgreSQL
+  modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0"); // 0.2.2 and earlier on PostgreSQL
+  modelBuilder.AddEmailOtp(o => o.ActiveIndexFilter = "..."); // after 0.2.2, the same with options
   ```
   The index uses the database collation. If the collation treats two different addresses as equal, they share one
   slot: requesting a code for one replaces the active code of the other, although neither code verifies for the

@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `ModelBuilder.AddEmailOtp(Action<EmailOtpModelOptions>)` sets the table name and the index filter as options. A `null` action means the defaults, so `AddEmailOtp(null)` keeps its meaning when you recompile.
+
+### Changed
+
+- On PostgreSQL, the index filter `"Status" = 0` is chosen automatically. A filter you pass is still used as given, and a schema made with the filter passed explicitly needs no migration. Other providers keep `[Status] = 0`.
+
 ## [0.2.2] - 2026-12-23
 
 ### Fixed

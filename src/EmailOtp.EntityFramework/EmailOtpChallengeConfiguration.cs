@@ -22,6 +22,20 @@ internal sealed class EmailOtpChallengeConfiguration : IEntityTypeConfiguration<
     /// <summary>Default active-slot index filter. Works on SQLite and SQL Server; override for others.</summary>
     internal static readonly string DefaultActiveIndexFilter = $"[Status] = {(int)EmailOtpChallengeStatus.Active}";
 
+    /// <summary>Active-slot index filter for PostgreSQL, which quotes identifiers with double quotes.</summary>
+    internal static readonly string PostgreSqlActiveIndexFilter = $"\"Status\" = {(int)EmailOtpChallengeStatus.Active}";
+
+    /// <summary>
+    /// The default filter for the provider of <paramref name="modelBuilder"/>. The provider is recognized by the
+    /// model annotations its conventions add before <c>OnModelCreating</c> runs; a model without them (for example
+    /// a <see cref="ModelBuilder"/> created by hand) gets <see cref="DefaultActiveIndexFilter"/>, as before.
+    /// </summary>
+    internal static string DefaultActiveIndexFilterFor(ModelBuilder modelBuilder)
+        => IsPostgreSql(modelBuilder) ? PostgreSqlActiveIndexFilter : DefaultActiveIndexFilter;
+
+    private static bool IsPostgreSql(ModelBuilder modelBuilder)
+        => modelBuilder.Model.GetAnnotations().Any(a => a.Name.StartsWith("Npgsql:", StringComparison.Ordinal));
+
     private readonly string _tableName;
     private readonly string _activeIndexFilter;
 

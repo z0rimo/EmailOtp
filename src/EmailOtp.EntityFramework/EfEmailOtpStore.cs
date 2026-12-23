@@ -11,7 +11,7 @@ namespace EmailOtp.EntityFramework;
 /// <summary>
 /// EF Core <see cref="IEmailOtpStore"/> implementation. <typeparamref name="TContext"/> is the consumer
 /// DbContext that registered the <see cref="EmailOtpChallenge"/> mapping via
-/// <see cref="ModelBuilderExtensions.AddEmailOtp"/>.
+/// <see cref="ModelBuilderExtensions.AddEmailOtp(ModelBuilder, string, string)"/>.
 ///
 /// Concurrency is built on the rotated <see cref="EmailOtpChallenge.RowVersion"/> token plus the filtered
 /// unique index on (Email, Purpose) WHERE Status = Active. Verify/invalidate load the current row, apply

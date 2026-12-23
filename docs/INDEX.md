@@ -26,7 +26,7 @@ The packages include XML documentation, so your editor shows it. In the source, 
 - [`EmailOtpOptions`](../src/EmailOtp.Core/EmailOtpOptions.cs): options and the built-in purpose
 - [Result types](../src/EmailOtp.Core/EmailOtpResults.cs): what the two calls return
 - [Extension interfaces](../src/EmailOtp.Core/Abstractions): the parts you can replace
-- [`AddEmailOtp` for `ModelBuilder`](../src/EmailOtp.EntityFramework/ModelBuilderExtensions.cs): table name and index filter
+- [`AddEmailOtp` for `ModelBuilder`](../src/EmailOtp.EntityFramework/ModelBuilderExtensions.cs): table name and index filter, as arguments or as `EmailOtpModelOptions`
 
 ## Database compatibility
 
@@ -35,7 +35,7 @@ CI on the `main` branch runs the [integration tests](../tests/EmailOtp.Integrati
 | Database | Tested version |
 |---|---|
 | SQL Server | 2022, with `READ_COMMITTED_SNAPSHOT` off and on |
-| PostgreSQL | 17, with a [PostgreSQL index filter](providers.md) |
+| PostgreSQL | 17, with the [PostgreSQL index filter](providers.md) passed explicitly |
 | SQLite | The version bundled with the test project |
 
 Other databases and versions are not tested. [Retrying execution strategies](providers.md) such as `EnableRetryOnFailure` work from version 0.2.1.
