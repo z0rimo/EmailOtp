@@ -25,12 +25,12 @@
   transient-lock/concurrency 충돌은 bounded retry(jitter 포함), 지속적 충돌은 transient `EmailOtpConcurrencyException`으로 표면화됩니다(요청 재시도).
 - **단일 active 슬롯**은 `(Email, Purpose) WHERE [Status] = 0` **filtered unique index**로 보장됩니다.
   partial/filtered unique index를 지원하는 provider가 필요합니다 — SQLite·SQL Server는 작성한 그대로
-  생성됩니다. PostgreSQL은 partial index는 되지만 식별자 quoting이 다릅니다. 0.2.2 이후 버전은 PostgreSQL용 필터
+  생성됩니다. PostgreSQL은 partial index는 되지만 식별자 quoting이 다릅니다. 0.3.0부터는 PostgreSQL용 필터
   (`"Status" = 0`)를 알아서 고르고, 0.2.2 이하는 직접 넘겨야 합니다. 넘긴 필터는 항상 그대로 쓰므로, 다른 문법이
   필요한 provider라면 필터를 넘기세요:
   ```csharp
   modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0"); // 0.2.2 이하, PostgreSQL
-  modelBuilder.AddEmailOtp(o => o.ActiveIndexFilter = "..."); // 0.2.2 이후, 옵션으로 지정
+  modelBuilder.AddEmailOtp(o => o.ActiveIndexFilter = "..."); // 0.3.0부터, 옵션으로 지정
   ```
   이 인덱스는 DB 콜레이션을 따릅니다. 콜레이션이 서로 다른 두 주소를 같다고 보면 두 주소가 한 슬롯을 함께 씁니다. 한
   주소로 코드를 요청하면 다른 주소의 active 코드가 교체되지만, 어느 코드도 상대 주소로는 검증되지 않습니다. 요청 제한의

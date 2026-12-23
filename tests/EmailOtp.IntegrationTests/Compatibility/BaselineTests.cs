@@ -39,36 +39,24 @@ internal static class Baseline
 }
 
 /// <summary>
-/// Built from the model alone; no server is needed. Every way of adding the mapping must give the recorded schema:
-/// the positional overload as 0.2.x applications call it, and the options overload. On PostgreSQL the 0.2.x schema
-/// was made with an explicit filter; the filter chosen automatically must give the same schema.
+/// Built from the model alone; no server is needed. The mapping is added the way 0.2.x applications add it; on
+/// PostgreSQL the 0.2.x schema was made with an explicit filter. Other ways of adding it are in
+/// <c>ModelOptionsBaselineTests</c>, which a build against a published package leaves out.
 /// </summary>
 public class SchemaBaselineTests
 {
-    private const string PostgreSqlFilter = "\"Status\" = 0";
+    internal const string PostgreSqlFilter = "\"Status\" = 0";
 
     [Theory]
-    [InlineData("sqlite", "positional")]
-    [InlineData("sqlite", "options-null")]
-    [InlineData("sqlite", "options-empty")]
-    [InlineData("sqlserver", "positional")]
-    [InlineData("sqlserver", "options-null")]
-    [InlineData("sqlserver", "options-empty")]
-    [InlineData("postgresql", "positional-filter")]
-    [InlineData("postgresql", "options-filter")]
-    [InlineData("postgresql", "positional")]
-    [InlineData("postgresql", "options-null")]
-    public void Model_and_schema_match_0_2_0(string provider, string mapping)
+    [InlineData("sqlite")]
+    [InlineData("sqlserver")]
+    [InlineData("postgresql")]
+    public void Model_and_schema_match_0_2_0(string provider)
+        => Check(provider, b => b.AddEmailOtp(activeIndexFilter: provider == "postgresql" ? PostgreSqlFilter : null));
+
+    /// <summary>Builds the model with <paramref name="map"/> and compares it with the recorded schema.</summary>
+    internal static void Check(string provider, Action<ModelBuilder> map)
     {
-        Action<ModelBuilder> map = mapping switch
-        {
-            "positional" => b => b.AddEmailOtp(),
-            "positional-filter" => b => b.AddEmailOtp(activeIndexFilter: PostgreSqlFilter),
-            "options-null" => b => b.AddEmailOtp(configure: null),
-            "options-empty" => b => b.AddEmailOtp(_ => { }),
-            "options-filter" => b => b.AddEmailOtp(o => o.ActiveIndexFilter = PostgreSqlFilter),
-            _ => throw new ArgumentOutOfRangeException(nameof(mapping)),
-        };
         var builder = new DbContextOptionsBuilder<MappingDbContext>();
         _ = provider switch
         {

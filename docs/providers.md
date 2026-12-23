@@ -29,12 +29,12 @@
   (retry the request).
 - **Single-active-slot** is enforced by a **filtered unique index** on `(Email, Purpose) WHERE [Status] = 0`.
   This requires a provider that supports partial/filtered unique indexes — SQLite and SQL Server emit it as
-  written. PostgreSQL supports partial indexes but quotes identifiers differently. After 0.2.2 the filter is chosen
+  written. PostgreSQL supports partial indexes but quotes identifiers differently. From 0.3.0 the filter is chosen
   for PostgreSQL (`"Status" = 0`); 0.2.2 and earlier need it passed explicitly. A filter you pass is always used as
   given, so pass one for any other provider that needs a different syntax:
   ```csharp
   modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0"); // 0.2.2 and earlier on PostgreSQL
-  modelBuilder.AddEmailOtp(o => o.ActiveIndexFilter = "..."); // after 0.2.2, the same with options
+  modelBuilder.AddEmailOtp(o => o.ActiveIndexFilter = "..."); // from 0.3.0, the same with options
   ```
   The index uses the database collation. If the collation treats two different addresses as equal, they share one
   slot: requesting a code for one replaces the active code of the other, although neither code verifies for the

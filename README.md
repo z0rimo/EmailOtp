@@ -141,7 +141,7 @@ Runnable samples with tests: a [minimal API](https://github.com/z0rimo/EmailOtp/
 - **Check your `DbContext`.** `SaveChanges` overrides or interceptors that hide conflicts or skip saves can break single
   use and the attempt limit. See [provider notes](https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md).
 - **On PostgreSQL with 0.2.2 or earlier**, pass an index filter: `modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0")`.
-  Later versions choose it for PostgreSQL; passing it still works.
+  From 0.3.0 it is chosen for PostgreSQL; passing it still works.
 - **Call `PurgeExpiredAsync`** on `IEmailOtpStore` from a periodic job to delete expired codes.
 
 The [security notes](https://github.com/z0rimo/EmailOtp/blob/main/docs/design.md#security) explain the reasons.
