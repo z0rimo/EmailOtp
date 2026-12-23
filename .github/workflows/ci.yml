@@ -33,7 +33,11 @@ jobs:
         run: dotnet build -c Release --no-restore
 
       - name: Test
-        run: dotnet test tests/EmailOtp.Tests -c Release --no-build --logger "console;verbosity=detailed"
+        run: dotnet test tests/EmailOtp.Tests -c Release --no-build --logger "console;verbosity=detailed" --logger "trx;LogFilePrefix=unit" --results-directory test-results/unit
+
+      # A skipped test fails the job, and so does a target framework that ran no tests.
+      - name: Check that no test was skipped
+        run: python3 .github/scripts/check-tests.py test-results/unit 3
 
       # Package validation compares the public API with the published baseline version.
       - name: Pack and check API compatibility
@@ -61,10 +65,18 @@ jobs:
         run: dotnet build -c Release --no-restore
 
       - name: Test
-        run: dotnet test tests/EmailOtp.Tests -c Release --no-build --logger "console;verbosity=detailed"
+        run: dotnet test tests/EmailOtp.Tests -c Release --no-build --logger "console;verbosity=detailed" --logger "trx;LogFilePrefix=unit" --results-directory test-results/unit
+
+      # A skipped test fails the job, and so does a target framework that ran no tests.
+      - name: Check that no test was skipped
+        run: python .github/scripts/check-tests.py test-results/unit 3
 
       - name: Test on SQLite files
-        run: dotnet test tests/EmailOtp.IntegrationTests -c Release --no-build --filter "Database=SQLite"
+        run: dotnet test tests/EmailOtp.IntegrationTests -c Release --no-build --filter "Database=SQLite" --logger "trx;LogFilePrefix=sqlite" --results-directory test-results/sqlite
+
+      # The SQL Server and PostgreSQL tests are filtered out here, not skipped: Windows runners have no containers.
+      - name: Check that no SQLite test was skipped
+        run: python .github/scripts/check-tests.py test-results/sqlite 3
 
   integration:
     runs-on: ubuntu-latest
@@ -101,7 +113,10 @@ jobs:
         run: dotnet --version
 
       - name: Test on SQL Server, PostgreSQL and SQLite
-        run: dotnet test tests/EmailOtp.IntegrationTests -c Release --logger "console;verbosity=detailed"
+        run: dotnet test tests/EmailOtp.IntegrationTests -c Release --logger "console;verbosity=detailed" --logger "trx;LogFilePrefix=integration" --results-directory test-results/integration
+
+      - name: Check that no test was skipped
+        run: python3 .github/scripts/check-tests.py test-results/integration 3
 
   samples:
     runs-on: ubuntu-latest
@@ -116,4 +131,7 @@ jobs:
         run: dotnet --version
 
       - name: Test the samples
-        run: dotnet test samples/Samples.slnx -c Release
+        run: dotnet test samples/Samples.slnx -c Release --logger "trx;LogFilePrefix=samples" --results-directory test-results/samples
+
+      - name: Check that no sample test was skipped
+        run: python3 .github/scripts/check-tests.py test-results/samples 2
