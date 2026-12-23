@@ -7,6 +7,8 @@ sealed class EmailOtp.EmailOtpActivationResult : System.IEquatable<EmailOtp.Emai
   public override System.Boolean Equals(System.Object obj)
   public override System.Int32 GetHashCode()
   public override System.String ToString()
+  public static System.Boolean op_Equality(EmailOtp.EmailOtpActivationResult left, EmailOtp.EmailOtpActivationResult right)
+  public static System.Boolean op_Inequality(EmailOtp.EmailOtpActivationResult left, EmailOtp.EmailOtpActivationResult right)
 sealed class EmailOtp.EmailOtpConcurrencyException : System.Exception, System.Runtime.Serialization.ISerializable
   public .ctor(System.String message)
 enum EmailOtp.EmailOtpFailureReason : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
@@ -36,6 +38,8 @@ sealed class EmailOtp.EmailOtpPendingChallenge : System.IEquatable<EmailOtp.Emai
   public override System.Boolean Equals(System.Object obj)
   public override System.Int32 GetHashCode()
   public override System.String ToString()
+  public static System.Boolean op_Equality(EmailOtp.EmailOtpPendingChallenge left, EmailOtp.EmailOtpPendingChallenge right)
+  public static System.Boolean op_Inequality(EmailOtp.EmailOtpPendingChallenge left, EmailOtp.EmailOtpPendingChallenge right)
 static class EmailOtp.EmailOtpPurposes
   public const System.String Login = login
 sealed class EmailOtp.EmailOtpRequestResult : System.IEquatable<EmailOtp.EmailOtpRequestResult>
@@ -49,6 +53,8 @@ sealed class EmailOtp.EmailOtpRequestResult : System.IEquatable<EmailOtp.EmailOt
   public override System.Boolean Equals(System.Object obj)
   public override System.Int32 GetHashCode()
   public override System.String ToString()
+  public static System.Boolean op_Equality(EmailOtp.EmailOtpRequestResult left, EmailOtp.EmailOtpRequestResult right)
+  public static System.Boolean op_Inequality(EmailOtp.EmailOtpRequestResult left, EmailOtp.EmailOtpRequestResult right)
 static class EmailOtp.EmailOtpSchema
   public const System.Int32 CodeHashColumnBytes = 64
   public const System.Int32 EmailColumnLength = 320
@@ -74,6 +80,8 @@ sealed class EmailOtp.EmailOtpStoreVerificationResult : System.IEquatable<EmailO
   public override System.Boolean Equals(System.Object obj)
   public override System.Int32 GetHashCode()
   public override System.String ToString()
+  public static System.Boolean op_Equality(EmailOtp.EmailOtpStoreVerificationResult left, EmailOtp.EmailOtpStoreVerificationResult right)
+  public static System.Boolean op_Inequality(EmailOtp.EmailOtpStoreVerificationResult left, EmailOtp.EmailOtpStoreVerificationResult right)
 sealed class EmailOtp.EmailOtpVerifyResult : System.IEquatable<EmailOtp.EmailOtpVerifyResult>
   public .ctor()
   public EmailOtp.EmailOtpVerifyResult <Clone>$()
@@ -88,6 +96,8 @@ sealed class EmailOtp.EmailOtpVerifyResult : System.IEquatable<EmailOtp.EmailOtp
   public override System.String ToString()
   public static EmailOtp.EmailOtpVerifyResult Fail(EmailOtp.EmailOtpFailureReason reason, System.String email, System.String purpose, System.Int32 remainingAttempts = 0)
   public static EmailOtp.EmailOtpVerifyResult Success(System.String email, System.String purpose)
+  public static System.Boolean op_Equality(EmailOtp.EmailOtpVerifyResult left, EmailOtp.EmailOtpVerifyResult right)
+  public static System.Boolean op_Inequality(EmailOtp.EmailOtpVerifyResult left, EmailOtp.EmailOtpVerifyResult right)
 interface EmailOtp.IEmailOtpCodeGenerator
   public System.String Generate(System.Int32 length)
 interface EmailOtp.IEmailOtpEmailNormalizer

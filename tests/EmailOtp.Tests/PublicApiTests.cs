@@ -93,7 +93,9 @@ public class PublicApiTests
         {
             case ConstructorInfo c when IsVisible(c):
                 return $"{Access(c)}{(c.IsStatic ? "static " : "")}.ctor({Parameters(c)})";
-            case MethodInfo m when IsVisible(m) && !m.IsSpecialName:
+            // Property and event accessors are listed with their property or event; operators are special names too
+            // but are listed like methods.
+            case MethodInfo m when IsVisible(m) && (!m.IsSpecialName || m.Name.StartsWith("op_", StringComparison.Ordinal)):
                 var extension = m.IsDefined(typeof(ExtensionAttribute)) ? "this " : "";
                 return $"{Access(m)}{Modifiers(m)}{Name(m.ReturnType)} {m.Name}{Generic(m)}({extension}{Parameters(m)}){Constraints(m)}";
             case PropertyInfo p:
