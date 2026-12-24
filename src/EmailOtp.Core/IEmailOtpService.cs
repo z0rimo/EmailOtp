@@ -18,7 +18,8 @@ public interface IEmailOtpService
     /// <param name="cancellationToken">Observed until the code has been delivered; activation afterwards is not cancelled.</param>
     /// <returns>The normalized email, the purpose and when the new code expires.</returns>
     /// <exception cref="ArgumentException">
-    /// After normalization the email is empty, has no <c>@</c>, or is longer than <see cref="EmailOtpOptions.MaxEmailLength"/>;
+    /// After normalization the email is empty, has no <c>@</c>, starts or ends with white space, or is longer than
+    /// <see cref="EmailOtpOptions.MaxEmailLength"/>;
     /// or the purpose is empty or longer than <see cref="EmailOtpOptions.MaxPurposeLength"/>; or a custom
     /// <see cref="IEmailOtpHasher"/> returned a null, empty or too long hash (<see cref="ArgumentNullException"/> for null).
     /// Nothing is stored or sent. The Entity Framework store also throws it, before sending, if the email or purpose
@@ -64,7 +65,8 @@ public interface IEmailOtpService
     /// <param name="purpose">Must match the purpose of the request exactly after trimming.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <exception cref="ArgumentException">
-    /// After normalization the email is empty, has no <c>@</c>, or is longer than <see cref="EmailOtpOptions.MaxEmailLength"/>;
+    /// After normalization the email is empty, has no <c>@</c>, starts or ends with white space, or is longer than
+    /// <see cref="EmailOtpOptions.MaxEmailLength"/>;
     /// or the purpose is empty or longer than <see cref="EmailOtpOptions.MaxPurposeLength"/>.
     /// </exception>
     /// <exception cref="InvalidOperationException">
