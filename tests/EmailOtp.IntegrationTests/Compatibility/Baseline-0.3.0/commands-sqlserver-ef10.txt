@@ -1,11 +1,12 @@
 ## first request
-DECLARE @id int = OBJECT_ID(QUOTENAME(COALESCE(@schema, SCHEMA_NAME())) + N'.' + QUOTENAME(@table));
+DECLARE @id int = OBJECT_ID(CASE WHEN @schema IS NULL THEN QUOTENAME(@table)
+    ELSE QUOTENAME(@schema) + N'.' + QUOTENAME(@table) END);
 SELECT o.type, CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS nvarchar(128))
 FROM sys.objects o WHERE o.object_id = @id;
 SELECT c.name, t.name, c.max_length, c.collation_name
 FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id
 WHERE c.object_id = @id AND c.name IN (@email, @purpose);
-SELECT i.is_unique, i.has_filter, i.filter_definition, c.name, ic.key_ordinal
+SELECT i.is_unique, i.has_filter, i.filter_definition, c.name, ic.key_ordinal, i.is_disabled, i.is_hypothetical
 FROM sys.indexes i
 LEFT JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0
 LEFT JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
@@ -36,13 +37,14 @@ OUTPUT 1
 WHERE [Id] = @p4 AND [RowVersion] = @p5;
 
 ## replacing request
-DECLARE @id int = OBJECT_ID(QUOTENAME(COALESCE(@schema, SCHEMA_NAME())) + N'.' + QUOTENAME(@table));
+DECLARE @id int = OBJECT_ID(CASE WHEN @schema IS NULL THEN QUOTENAME(@table)
+    ELSE QUOTENAME(@schema) + N'.' + QUOTENAME(@table) END);
 SELECT o.type, CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS nvarchar(128))
 FROM sys.objects o WHERE o.object_id = @id;
 SELECT c.name, t.name, c.max_length, c.collation_name
 FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id
 WHERE c.object_id = @id AND c.name IN (@email, @purpose);
-SELECT i.is_unique, i.has_filter, i.filter_definition, c.name, ic.key_ordinal
+SELECT i.is_unique, i.has_filter, i.filter_definition, c.name, ic.key_ordinal, i.is_disabled, i.is_hypothetical
 FROM sys.indexes i
 LEFT JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0
 LEFT JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
@@ -83,13 +85,14 @@ OUTPUT 1
 WHERE [Id] = @p4 AND [RowVersion] = @p5;
 
 ## request with failed delivery
-DECLARE @id int = OBJECT_ID(QUOTENAME(COALESCE(@schema, SCHEMA_NAME())) + N'.' + QUOTENAME(@table));
+DECLARE @id int = OBJECT_ID(CASE WHEN @schema IS NULL THEN QUOTENAME(@table)
+    ELSE QUOTENAME(@schema) + N'.' + QUOTENAME(@table) END);
 SELECT o.type, CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS nvarchar(128))
 FROM sys.objects o WHERE o.object_id = @id;
 SELECT c.name, t.name, c.max_length, c.collation_name
 FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id
 WHERE c.object_id = @id AND c.name IN (@email, @purpose);
-SELECT i.is_unique, i.has_filter, i.filter_definition, c.name, ic.key_ordinal
+SELECT i.is_unique, i.has_filter, i.filter_definition, c.name, ic.key_ordinal, i.is_disabled, i.is_hypothetical
 FROM sys.indexes i
 LEFT JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0
 LEFT JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id

@@ -173,7 +173,7 @@ public class SchemaCheckTests
 
     public static TheoryData<string> WrongStructures => new()
     {
-        "varchar", "short", "no index", "not unique", "no filter", "other filter", "other keys", "view", "column missing",
+        "varchar", "short", "no index", "not unique", "no filter", "other filter", "other keys", "view", "disabled", "hypothetical", "three keys",
     };
 
     [Theory, MemberData(nameof(WrongStructures))]
@@ -190,7 +190,9 @@ public class SchemaCheckTests
             "other filter" => found with { Filter = "([Status]=(1))" },
             "other keys" => found with { IndexKeys = ["Purpose", "Email"] },
             "view" => found with { ObjectType = "V" },
-            _ => found with { Columns = [Email(Binary)] },
+            "disabled" => found with { IsDisabled = true },
+            "hypothetical" => found with { IsHypothetical = true },
+            _ => found with { IndexKeys = ["Email", "Purpose", "Status"] },
         };
 
         AssertProblem(EmailOtpSchemaProblem.UnsupportedConfiguration, Compare(ExpectedFor(b => b.AddEmailOtp()), found), "EmailOtpChallenges");
@@ -267,6 +269,44 @@ public class SchemaCheckTests
 
             AssertProblem(EmailOtpSchemaProblem.PermissionDenied, Compare(expected, found), "lack permission to see it");
         }
+    }
+
+    [Theory]
+    [InlineData("Email")]
+    [InlineData("Purpose")]
+    public void A_column_that_is_not_listed_is_not_assumed_missing(string listed)
+    {
+        // Permissions granted on single columns hide the others.
+        var found = Table(Binary) with { Columns = [listed == "Email" ? Email(Binary) : Purpose(Binary)] };
+
+        AssertProblem(EmailOtpSchemaProblem.PermissionDenied, Compare(ExpectedFor(b => b.AddEmailOtp()), found),
+            "lack permission to see it");
+    }
+
+    [Fact]
+    public void Names_are_compared_ignoring_case_as_sql_server_resolves_them()
+    {
+        var found = Table(Binary) with
+        {
+            Columns = [Email(Binary) with { Name = "EMAIL" }, Purpose(Binary) with { Name = "purpose" }],
+            IndexKeys = ["email", "PURPOSE"],
+        };
+
+        Assert.Null(Compare(ExpectedFor(b => b.AddEmailOtp()), found));
+    }
+
+    [Fact]
+    public void A_mapping_without_the_unique_index_is_unsupported_not_a_crash()
+    {
+        var expected = ExpectedFor(b =>
+        {
+            b.AddEmailOtp();
+            var entity = b.Model.GetEntityTypes().Single();
+            foreach (var index in entity.GetIndexes().Where(i => i.IsUnique).ToList())
+                entity.RemoveIndex(index);
+        });
+
+        AssertProblem(EmailOtpSchemaProblem.UnsupportedConfiguration, Compare(expected, Table(Binary)), "no unique index");
     }
 
     [Theory]

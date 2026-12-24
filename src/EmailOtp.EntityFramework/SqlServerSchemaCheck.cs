@@ -16,8 +16,9 @@ namespace EmailOtp.EntityFramework;
 /// or mailed. The columns and the database collation must be readable, or the request stops with
 /// <see cref="EmailOtpSchemaProblem.PermissionDenied"/>. The text of the index filter is the one thing a user without
 /// <c>VIEW DEFINITION</c> on the table cannot read (SQL Server returns <c>NULL</c> for it); it is then not compared,
-/// and the index must still be unique, filtered and on (Email, Purpose). The 0.3.0 migration does not change the filter. It runs on every request, with the application's own database user; nothing is cached, so a migration
-/// takes effect with the next request.
+/// and the index must still be unique, filtered, enabled and on (Email, Purpose). The 0.3.0 migration does not change
+/// the filter. It runs on every request, with the application's own database user, inside the context's execution
+/// strategy; nothing is cached, so a migration takes effect with the next request.
 /// </summary>
 internal static class SqlServerSchemaCheck
 {
@@ -26,14 +27,17 @@ internal static class SqlServerSchemaCheck
     private const string HelpLink = "https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md#schema-check-on-sql-server";
 
     // One batch, read with the application's connection. Values are parameters; QUOTENAME builds the object name.
+    // Without a schema in the model, EF Core writes a one-part name, which SQL Server looks up in the user's default
+    // schema and then in dbo; OBJECT_ID with a one-part name does the same.
     private const string Sql = """
-        DECLARE @id int = OBJECT_ID(QUOTENAME(COALESCE(@schema, SCHEMA_NAME())) + N'.' + QUOTENAME(@table));
+        DECLARE @id int = OBJECT_ID(CASE WHEN @schema IS NULL THEN QUOTENAME(@table)
+            ELSE QUOTENAME(@schema) + N'.' + QUOTENAME(@table) END);
         SELECT o.type, CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS nvarchar(128))
         FROM sys.objects o WHERE o.object_id = @id;
         SELECT c.name, t.name, c.max_length, c.collation_name
         FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id
         WHERE c.object_id = @id AND c.name IN (@email, @purpose);
-        SELECT i.is_unique, i.has_filter, i.filter_definition, c.name, ic.key_ordinal
+        SELECT i.is_unique, i.has_filter, i.filter_definition, c.name, ic.key_ordinal, i.is_disabled, i.is_hypothetical
         FROM sys.indexes i
         LEFT JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0
         LEFT JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
@@ -62,13 +66,17 @@ internal static class SqlServerSchemaCheck
         Found found;
         try
         {
-            found = await ReadAsync(db, expected, cancellationToken);
+            // Inside the execution strategy, like the store's other commands: a retrying strategy retries transient
+            // errors of the check too, and inside a strategy the caller already runs, the check runs once.
+            found = await db.Database.CreateExecutionStrategy().ExecuteAsync(
+                (db, expected), static (_, state, ct) => ReadAsync(state.db, state.expected, ct), null, cancellationToken);
         }
-        catch (DbException ex) when (Number(ex) is { } number && PermissionErrors.Contains(number))
+        catch (Exception ex) when (Number(ex) is { } number && PermissionErrors.Contains(number))
         {
-            throw Unreadable(expected.Table, ex);
+            // Only TransientError carries the server's exception.
+            throw Unreadable(expected.Table);
         }
-        catch (DbException ex) when (Number(ex) is { } number && TransientErrors.Contains(number))
+        catch (Exception ex) when (IsTransient(ex))
         {
             throw new EmailOtpSchemaException(
                 EmailOtpSchemaProblem.TransientError,
@@ -97,16 +105,18 @@ internal static class SqlServerSchemaCheck
             var table = StoreObjectIdentifier.Table(tableName, schema);
             var email = entity.FindProperty(nameof(EmailOtpChallenge.Email))!;
             var purpose = entity.FindProperty(nameof(EmailOtpChallenge.Purpose))!;
-            var index = entity.GetIndexes().Single(i =>
+            var index = entity.GetIndexes().SingleOrDefault(i =>
                 i.IsUnique && i.Properties.Select(p => p.Name).SequenceEqual([email.Name, purpose.Name]));
 
-            var (comparison, modelProblem) = ComparisonOf(entity, email, purpose);
+            var (comparison, modelProblem) = index is null
+                ? (null, "the mapping has no unique index on Email and Purpose; it was changed after AddEmailOtp")
+                : ComparisonOf(entity, email, purpose);
             return new Expected(
                 schema is null ? tableName : $"{schema}.{tableName}", tableName, schema,
                 email.GetColumnName(table)!, purpose.GetColumnName(table)!,
                 email.GetMaxLength() ?? EmailOtpSchema.EmailColumnLength,
                 purpose.GetMaxLength() ?? EmailOtpSchema.PurposeColumnLength,
-                index.GetDatabaseName(table)!, index.GetFilter(), comparison, modelProblem);
+                index?.GetDatabaseName(table) ?? "", index?.GetFilter(), comparison, modelProblem);
         }
 
         /// <summary>
@@ -136,7 +146,8 @@ internal static class SqlServerSchemaCheck
 
     internal sealed record Found(
         string? ObjectType, string? DatabaseCollation, IReadOnlyList<Column> Columns,
-        bool IndexFound, bool IsUnique, bool HasFilter, string? Filter, IReadOnlyList<string> IndexKeys);
+        bool IndexFound, bool IsUnique, bool HasFilter, string? Filter, IReadOnlyList<string> IndexKeys,
+        bool IsDisabled = false, bool IsHypothetical = false);
 
     /// <summary>
     /// Runs the query as EF Core runs its own commands: on the context's connection and transaction, with its command
@@ -175,13 +186,15 @@ internal static class SqlServerSchemaCheck
 
         await reader.NextResultAsync(cancellationToken);
         var (indexFound, unique, hasFilter, filter, keys) = (false, false, false, (string?)null, new List<string>());
+        var (disabled, hypothetical) = (false, false);
         while (await reader.ReadAsync(cancellationToken))
         {
             (indexFound, unique, hasFilter, filter) = (true, reader.GetBoolean(0), reader.GetBoolean(1), NullableString(reader, 2));
+            (disabled, hypothetical) = (reader.GetBoolean(5), reader.GetBoolean(6));
             if (!reader.IsDBNull(3))
                 keys.Add(reader.GetString(3));
         }
-        return new Found(objectType, databaseCollation, columns, indexFound, unique, hasFilter, filter, keys);
+        return new Found(objectType, databaseCollation, columns, indexFound, unique, hasFilter, filter, keys, disabled, hypothetical);
     }
 
     /// <summary>The problem with <paramref name="found"/>, or <see langword="null"/> if it is what the model expects.</summary>
@@ -189,32 +202,35 @@ internal static class SqlServerSchemaCheck
     {
         var table = expected.Table;
         if (found.ObjectType is null || found.Columns.Count == 0)
-            return Unreadable(table, null);
+            return Unreadable(table);
         if (found.ObjectType != "U")
             return Unsupported(table, "it is not a table (for example a view or a synonym)");
         if (expected.ModelProblem is { } modelProblem)
             return Unsupported(table, modelProblem);
 
-        var email = found.Columns.SingleOrDefault(c => c.Name == expected.Email);
-        var purpose = found.Columns.SingleOrDefault(c => c.Name == expected.Purpose);
+        // SQL Server matched the names with the database collation; compare them the same way, ignoring case.
+        var email = found.Columns.FirstOrDefault(c => SameName(c.Name, expected.Email));
+        var purpose = found.Columns.FirstOrDefault(c => SameName(c.Name, expected.Purpose));
+        // A column that is not listed may only be hidden (permissions granted on single columns): not assumed missing.
         if (email is null || purpose is null)
-            return Unsupported(table, $"the column {(email is null ? expected.Email : expected.Purpose)} was not found");
+            return Unreadable(table);
         foreach (var (column, length) in new[] { (email, expected.EmailLength), (purpose, expected.PurposeLength) })
             if (column.Type != "nvarchar" || column.MaxLength != 2 * length)
                 return Unsupported(table, $"the column {column.Name} is not nvarchar({length})");
 
         // The collations decide the result: if one cannot be read, nothing about them is assumed.
         if (email.Collation is null || purpose.Collation is null || found.DatabaseCollation is null)
-            return Unreadable(table, null);
+            return Unreadable(table);
 
         // Without VIEW DEFINITION the filter text reads as NULL while has_filter is still 1: only the text is skipped.
         var filterReadable = found.Filter is not null;
-        if (!found.IndexFound || !found.IsUnique || !found.HasFilter
-            || !found.IndexKeys.SequenceEqual([expected.Email, expected.Purpose])
+        // A disabled index does not enforce uniqueness; a hypothetical one does not exist.
+        if (!found.IndexFound || !found.IsUnique || !found.HasFilter || found.IsDisabled || found.IsHypothetical
+            || found.IndexKeys.Count != 2 || !SameName(found.IndexKeys[0], expected.Email) || !SameName(found.IndexKeys[1], expected.Purpose)
             || (filterReadable && NormalizeFilter(found.Filter) != NormalizeFilter(expected.Filter)))
             return Unsupported(table,
                 $"the index {expected.Index} is missing or is not the unique index on ({expected.Email}, {expected.Purpose}) " +
-                "with the mapped filter");
+                "with the mapped filter, or it is disabled");
 
         var binary = EmailOtpChallengeConfiguration.SqlServerBinaryCollation;
         var (emailCollation, purposeCollation) = (email.Collation, purpose.Collation);
@@ -247,12 +263,13 @@ internal static class SqlServerSchemaCheck
             "database collation was changed)");
     }
 
-    private static EmailOtpSchemaException Unreadable(string table, Exception? inner)
+    private static EmailOtpSchemaException Unreadable(string table)
         => new(
             EmailOtpSchemaProblem.PermissionDenied,
             $"No code was issued: the structure of table {table} could not be read. The database user may lack " +
-            $"permission to see it, or the table does not exist. See {HelpLink}.",
-            inner);
+            $"permission to see it, or the table does not exist. See {HelpLink}.");
+
+    private static bool SameName(string found, string expected) => string.Equals(found, expected, StringComparison.OrdinalIgnoreCase);
 
     private static EmailOtpSchemaException Unsupported(string table, string reason)
         => new(
@@ -269,8 +286,23 @@ internal static class SqlServerSchemaCheck
     private static string? NullableString(DbDataReader reader, int ordinal)
         => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
 
-    private static int? Number(DbException ex)
-        => ex.GetType().FullName is "Microsoft.Data.SqlClient.SqlException" or "System.Data.SqlClient.SqlException"
+    /// <summary>
+    /// A timeout, or a transient server or client error, also after a retrying execution strategy gave up
+    /// (<see cref="RetryLimitExceededException"/> wraps the last error).
+    /// </summary>
+    private static bool IsTransient(Exception ex)
+    {
+        var last = ex is RetryLimitExceededException { InnerException: { } inner } ? inner : ex;
+        return last is TimeoutException || (Number(last) is { } number && TransientErrors.Contains(number));
+    }
+
+    /// <summary>The SQL Server error number of <paramref name="ex"/>, or of the error a retrying strategy gave up on.</summary>
+    private static int? Number(Exception ex)
+    {
+        if (ex is RetryLimitExceededException { InnerException: { } inner })
+            ex = inner;
+        return ex.GetType().FullName is "Microsoft.Data.SqlClient.SqlException" or "System.Data.SqlClient.SqlException"
             ? ex.GetType().GetProperty("Number")?.GetValue(ex) as int?
             : null;
+    }
 }

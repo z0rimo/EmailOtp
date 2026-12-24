@@ -6,6 +6,8 @@ using EmailOtp.IntegrationTests.Databases;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit.Abstractions;
 
@@ -61,6 +63,8 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
         { "binary", "index without filter", EmailOtpSchemaProblem.UnsupportedConfiguration, "is missing or is not the unique index" },
         { "binary", "other filter", EmailOtpSchemaProblem.UnsupportedConfiguration, "is missing or is not the unique index" },
         { "binary", "view", EmailOtpSchemaProblem.UnsupportedConfiguration, "it is not a table" },
+        { "binary", "disabled index", EmailOtpSchemaProblem.UnsupportedConfiguration, "or it is disabled" },
+        { "database", "disabled index", EmailOtpSchemaProblem.UnsupportedConfiguration, "or it is disabled" },
         { "binary", "no table", EmailOtpSchemaProblem.PermissionDenied, "or the table does not exist" },
         { "database", "no table", EmailOtpSchemaProblem.PermissionDenied, "or the table does not exist" },
     };
@@ -79,8 +83,8 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
         Assert.Equal(problem, ex.Problem);
         Assert.False(ex.IsTransient);
         Assert.Contains(message, ex.Message);
-        Assert.DoesNotContain("user@example.com", ex.Message);
-        Assert.DoesNotContain(database.ConnectionString, ex.Message);
+        AssertNoData(ex, database.ConnectionString, "user@example.com");
+        Assert.Null(ex.InnerException);
         if (change != "no table")
             Assert.Equal("0", await database.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges"));
     }
@@ -327,7 +331,163 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// Without a schema in the model, EF Core and the check look the table up the same way: first in the user's
+    /// default schema, then in dbo.
+    /// </summary>
+    [Fact]
+    public async Task A_user_with_another_default_schema_finds_the_table_in_dbo_as_ef_core_does()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await ExecuteAsync(database, "EXEC (N'CREATE SCHEMA app')");
+        await using var login = await Login.CreateAsync(database, Login.DefaultSchemaApp, output);
+        await using var app = new App<BinaryContext>(login.ConnectionString);
+
+        await AssertIssuesAsync(app, "user@example.com");
+        Assert.Equal("1", await database.ScalarAsync("SELECT COUNT(*) FROM dbo.EmailOtpChallenges"));
+    }
+
+    [Fact]
+    public async Task A_table_in_the_users_default_schema_is_the_one_checked_and_used()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        // dbo has the migrated table; app has one as 0.2.x created it.
+        await ExecuteAsync(database,
+            "EXEC (N'CREATE SCHEMA app'); " +
+            "SELECT * INTO app.EmailOtpChallenges FROM dbo.EmailOtpChallenges WHERE 1 = 0; " +
+            "ALTER TABLE app.EmailOtpChallenges ALTER COLUMN Email nvarchar(320) COLLATE DATABASE_DEFAULT NOT NULL; " +
+            "ALTER TABLE app.EmailOtpChallenges ALTER COLUMN Purpose nvarchar(64) COLLATE DATABASE_DEFAULT NOT NULL; " +
+            "CREATE UNIQUE INDEX IX_EmailOtpChallenges_Email_Purpose ON app.EmailOtpChallenges (Email, Purpose) WHERE Status = 0");
+        await using var login = await Login.CreateAsync(database, Login.DefaultSchemaApp, output);
+
+        await using (var binary = new App<BinaryContext>(login.ConnectionString))
+        {
+            var ex = await Assert.ThrowsAsync<EmailOtpSchemaException>(() => binary.RequestAsync("user@example.com"));
+            Assert.Equal(EmailOtpSchemaProblem.MigrationMissing, ex.Problem);
+        }
+        // The database-collation mode matches app's table, and the code is saved there, not in dbo.
+        await using (var databaseCollation = new App<DatabaseCollationContext>(login.ConnectionString))
+            await AssertIssuesAsync(databaseCollation, "user@example.com");
+        Assert.Equal("1", await database.ScalarAsync("SELECT COUNT(*) FROM app.EmailOtpChallenges"));
+        Assert.Equal("0", await database.ScalarAsync("SELECT COUNT(*) FROM dbo.EmailOtpChallenges"));
+    }
+
+    [Fact]
+    public async Task A_permission_error_stops_the_request_without_the_servers_exception()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await using var login = await Login.CreateAsync(database, Login.DenyCatalog, output);
+        await using var app = new App<BinaryContext>(login.ConnectionString);
+
+        var ex = await Assert.ThrowsAsync<EmailOtpSchemaException>(() => app.RequestAsync("user@example.com"));
+
+        Assert.Equal(EmailOtpSchemaProblem.PermissionDenied, ex.Problem);
+        Assert.False(ex.IsTransient);
+        Assert.Null(ex.InnerException);
+        AssertNoData(ex, login.ConnectionString, "user@example.com");
+        Assert.DoesNotContain("indexes", ex.Message); // the object named in the server's error
+        Assert.Equal(0, app.MailCount);
+        Assert.Equal("0", await database.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges"));
+    }
+
+    public static TheoryData<string, bool> ExplicitSchemas() => new()
+    {
+        { "table schema", false },
+        { "table schema", true },
+        { "default schema", false },
+        { "default schema", true },
+    };
+
+    /// <summary>
+    /// With a schema in the mapping, the check reads the same table EF Core reads and writes. One of dbo and app has the
+    /// migrated table and the other the 0.2 one.
+    /// </summary>
+    [Theory, MemberData(nameof(ExplicitSchemas))]
+    public async Task With_a_schema_in_the_mapping_the_check_reads_the_table_ef_core_uses(string mapping, bool appMigrated)
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await ExecuteAsync(database,
+            "EXEC (N'CREATE SCHEMA app'); " +
+            "SELECT * INTO app.EmailOtpChallenges FROM dbo.EmailOtpChallenges WHERE 1 = 0; " +
+            "CREATE UNIQUE INDEX IX_EmailOtpChallenges_Email_Purpose ON app.EmailOtpChallenges (Email, Purpose) WHERE Status = 0");
+        var old = appMigrated ? "dbo" : "app";
+        await ExecuteAsync(database,
+            $"DROP INDEX IX_EmailOtpChallenges_Email_Purpose ON {old}.EmailOtpChallenges; " +
+            $"ALTER TABLE {old}.EmailOtpChallenges ALTER COLUMN Email nvarchar(320) COLLATE DATABASE_DEFAULT NOT NULL; " +
+            $"ALTER TABLE {old}.EmailOtpChallenges ALTER COLUMN Purpose nvarchar(64) COLLATE DATABASE_DEFAULT NOT NULL; " +
+            $"CREATE UNIQUE INDEX IX_EmailOtpChallenges_Email_Purpose ON {old}.EmailOtpChallenges (Email, Purpose) WHERE Status = 0");
+        await using var app = mapping == "table schema"
+            ? (IApp)new App<AppTableContext>(database.ConnectionString)
+            : new App<AppDefaultSchemaContext>(database.ConnectionString);
+
+        if (appMigrated)
+        {
+            await AssertIssuesAsync(app, "user@example.com");
+            Assert.Equal("1", await database.ScalarAsync("SELECT COUNT(*) FROM app.EmailOtpChallenges"));
+        }
+        else
+        {
+            var ex = await Assert.ThrowsAsync<EmailOtpSchemaException>(() => app.RequestAsync("user@example.com"));
+            Assert.Equal(EmailOtpSchemaProblem.MigrationMissing, ex.Problem);
+            Assert.Contains("app.EmailOtpChallenges", ex.Message);
+            Assert.Equal(0, app.MailCount);
+            Assert.Equal("0", await database.ScalarAsync("SELECT COUNT(*) FROM app.EmailOtpChallenges"));
+        }
+        Assert.Equal("0", await database.ScalarAsync("SELECT COUNT(*) FROM dbo.EmailOtpChallenges"));
+    }
+
+    // ---------------------------------------------------------------- retrying execution strategy
+
+    [Fact]
+    public async Task A_retrying_execution_strategy_retries_the_check()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        var failing = new FailingSchemaCheck(failures: 1);
+        await using var app = new App<BinaryContext>(database.ConnectionString, Retry, failing);
+
+        await AssertIssuesAsync(app, "user@example.com");
+
+        // Only the check ran again: one code issued, one mail, one row.
+        Assert.Equal(2, failing.Attempts);
+        Assert.Equal(1, app.MailCount);
+        Assert.Equal("1", await database.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges"));
+    }
+
+    [Fact]
+    public async Task A_check_that_keeps_failing_after_the_retries_is_transient()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        var failing = new FailingSchemaCheck(failures: int.MaxValue);
+        await using var app = new App<BinaryContext>(database.ConnectionString, Retry, failing);
+
+        var ex = await Assert.ThrowsAsync<EmailOtpSchemaException>(() => app.RequestAsync("user@example.com"));
+
+        Assert.Equal(EmailOtpSchemaProblem.TransientError, ex.Problem);
+        Assert.IsType<RetryLimitExceededException>(ex.InnerException);
+        AssertNoData(ex, database.ConnectionString, "user@example.com");
+        Assert.DoesNotContain("simulated", ex.Message);
+        Assert.Equal(3, failing.Attempts);
+        Assert.Equal(0, app.MailCount);
+        Assert.Equal("0", await database.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges"));
+    }
+
+    private static void Retry(SqlServerDbContextOptionsBuilder sql)
+        => sql.EnableRetryOnFailure(maxRetryCount: 2, maxRetryDelay: TimeSpan.FromMilliseconds(50), errorNumbersToAdd: null);
+
     // ---------------------------------------------------------------- helpers
+
+    /// <summary>The message names neither the address nor the server, the database or the login.</summary>
+    private static void AssertNoData(EmailOtpSchemaException ex, string connectionString, string email)
+    {
+        var connection = new SqlConnectionStringBuilder(connectionString);
+        Assert.DoesNotContain(email, ex.Message);
+        Assert.DoesNotContain(connection.DataSource, ex.Message);
+        if (connection.InitialCatalog.Length > 0)
+            Assert.DoesNotContain(connection.InitialCatalog, ex.Message);
+        if (connection.UserID.Length > 3) // not "sa", which ordinary words contain
+            Assert.DoesNotContain(connection.UserID, ex.Message);
+        Assert.DoesNotContain("denied", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
 
     private static void MapDatabaseCollation(ModelBuilder b)
         => b.AddEmailOtp(o => o.SqlServerComparison = EmailOtpSqlServerComparison.DatabaseCollation);
@@ -378,6 +538,8 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
             "EXEC sp_rename N'EmailOtpChallenges', N'EmailOtpChallengesData'; " +
             "EXEC (N'CREATE VIEW EmailOtpChallenges AS SELECT * FROM EmailOtpChallengesData');"),
         "no table" => ExecuteAsync(database, "DROP TABLE EmailOtpChallenges"),
+        // A disabled index stays in the catalog, unique and filtered, but no longer enforces uniqueness.
+        "disabled index" => ExecuteAsync(database, "ALTER INDEX IX_EmailOtpChallenges_Email_Purpose ON EmailOtpChallenges DISABLE"),
         _ => throw new ArgumentOutOfRangeException(nameof(change), change, null),
     };
 
@@ -403,6 +565,25 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
         protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddEmailOtp();
     }
 
+    /// <summary>The table's schema set after AddEmailOtp, as <c>ToTable("EmailOtpChallenges", "app")</c> sets it.</summary>
+    private sealed class AppTableContext(DbContextOptions<AppTableContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.AddEmailOtp();
+            modelBuilder.Model.GetEntityTypes().Single().SetSchema("app");
+        }
+    }
+
+    private sealed class AppDefaultSchemaContext(DbContextOptions<AppDefaultSchemaContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasDefaultSchema("app");
+            modelBuilder.AddEmailOtp();
+        }
+    }
+
     private sealed class DatabaseCollationContext(DbContextOptions<DatabaseCollationContext> options) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder) => MapDatabaseCollation(modelBuilder);
@@ -424,10 +605,15 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
         private readonly ConcurrentQueue<(string Email, string Code)> _sent = new();
 
         public App(string connectionString, params IInterceptor[] interceptors)
+            : this(connectionString, null, interceptors)
+        {
+        }
+
+        public App(string connectionString, Action<SqlServerDbContextOptionsBuilder>? sqlServer, params IInterceptor[] interceptors)
         {
             var services = new ServiceCollection();
             services.AddSingleton<IEmailOtpSender>(new Sender(_sent));
-            services.AddDbContext<TContext>(o => o.UseSqlServer(connectionString).AddInterceptors(interceptors));
+            services.AddDbContext<TContext>(o => o.UseSqlServer(connectionString, sqlServer).AddInterceptors(interceptors));
             services.AddEmailOtp(o => o.Secret = "integration-test-secret-0123456789").UseEntityFramework<TContext>();
             _services = services.BuildServiceProvider(validateScopes: true);
         }
@@ -459,13 +645,30 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>Fails the schema check with a timeout the given number of times; counts every attempt.</summary>
+    private sealed class FailingSchemaCheck(int failures) : DbCommandInterceptor
+    {
+        private int _attempts;
+
+        public int Attempts => _attempts;
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("DECLARE @id int = OBJECT_ID(", StringComparison.Ordinal)
+                && Interlocked.Increment(ref _attempts) <= failures)
+                throw new TimeoutException("simulated timeout of the schema check");
+            return new(result);
+        }
+    }
+
     /// <summary>Makes the schema check wait past a one-second command timeout.</summary>
     private sealed class SlowSchemaCheck : DbCommandInterceptor
     {
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("OBJECT_ID(QUOTENAME(", StringComparison.Ordinal))
+            if (command.CommandText.Contains("DECLARE @id int = OBJECT_ID(", StringComparison.Ordinal))
             {
                 command.CommandText = "WAITFOR DELAY '00:00:05';\n" + command.CommandText;
                 command.CommandTimeout = 1;
@@ -482,6 +685,8 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
         public const string SchemaPermissions = "SELECT, INSERT, UPDATE, DELETE on the schema";
         public const string ViewDefinition = "table permissions and VIEW DEFINITION on the table";
         public const string DenyViewDefinition = "table permissions with VIEW DEFINITION denied";
+        public const string DefaultSchemaApp = "table permissions and default schema app";
+        public const string DenyCatalog = "table permissions with SELECT on sys.indexes denied";
 
         private readonly string _name;
         private readonly string _database;
@@ -505,8 +710,14 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
                 await command.ExecuteNonQueryAsync();
             }
             var table = "OBJECT::dbo.EmailOtpChallenges";
-            await ExecuteAsync(database, $"CREATE USER [{name}] FOR LOGIN [{name}]; " + grant switch
+            var user = grant == DefaultSchemaApp
+                ? $"CREATE USER [{name}] FOR LOGIN [{name}] WITH DEFAULT_SCHEMA = app; "
+                : $"CREATE USER [{name}] FOR LOGIN [{name}]; ";
+            await ExecuteAsync(database, user + grant switch
             {
+                DefaultSchemaApp => $"GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::dbo TO [{name}]; " +
+                    $"IF SCHEMA_ID(N'app') IS NOT NULL GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::app TO [{name}];",
+                DenyCatalog => $"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO [{name}]; DENY SELECT ON sys.indexes TO [{name}];",
                 TablePermissions => $"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO [{name}];",
                 Roles => $"ALTER ROLE db_datareader ADD MEMBER [{name}]; ALTER ROLE db_datawriter ADD MEMBER [{name}];",
                 SchemaPermissions => $"GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::dbo TO [{name}];",

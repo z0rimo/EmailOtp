@@ -83,14 +83,16 @@ every request and nothing is cached, so a migration takes effect with the next r
 
 It checks that `Email` and `Purpose` are `nvarchar` of the mapped length with the collation of the chosen
 [comparison](#comparison-modes), and that the table has the filtered unique index on `(Email, Purpose)` with the mapped
-filter.
+filter, and that the index is enabled. Without a schema in the mapping, the table is looked up as SQL Server looks up
+EF Core's commands: in the database user's default schema, then in `dbo`. The check runs inside the context's execution
+strategy, so `EnableRetryOnFailure` also retries it.
 
 | `Problem` | Cause | What to do |
 |---|---|---|
 | `MigrationMissing` | The columns still have the database collation, as 0.2.x created them. | Apply your application's migrations; see [Upgrading](upgrading.md#from-022). |
-| `UnsupportedConfiguration` | Anything else that differs: another collation, the two columns differ, another column type, the index is missing or different, the table is a view or synonym, or the mapping was changed after `AddEmailOtp`. The message says which. | Make the table match the mapping, or choose the comparison that matches the table. |
-| `PermissionDenied` | The structure could not be read: the database user cannot see the table, or the table does not exist. | Create the table, or let the user see it; see below. |
-| `TransientError` | The check failed this time, for example after a timeout. `IsTransient` is `true` only here. | Retry the request. |
+| `UnsupportedConfiguration` | Anything else that differs: another collation, the two columns differ, another column type, the index is missing, different or disabled, the table is a view or synonym, or the mapping was changed after `AddEmailOtp`. The message says which. | Make the table match the mapping, or choose the comparison that matches the table. |
+| `PermissionDenied` | The structure could not be read: the database user cannot see the table or one of the two columns, or the table does not exist. | Create the table, or let the user see it; see below. |
+| `TransientError` | The check failed this time, for example after a timeout, also after the retries of a retrying execution strategy. `IsTransient` is `true` only here. | Retry the request. |
 
 **Permissions.** The check needs nothing beyond the permissions to use the table. A user with `SELECT`, `INSERT`,
 `UPDATE` and `DELETE` on the table or its schema, or in `db_datareader` and `db_datawriter`, can read the columns,

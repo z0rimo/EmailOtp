@@ -76,14 +76,16 @@
 확인을 끌 수는 없습니다.
 
 `Email`과 `Purpose`가 매핑한 길이의 `nvarchar`이고 고른 [비교 방식](#비교-방식)의 콜레이션을 쓰는지, 그리고 표에
-`(Email, Purpose)`에 대한 필터 고유 인덱스가 매핑한 필터로 있는지 확인합니다.
+`(Email, Purpose)`에 대한 필터 고유 인덱스가 매핑한 필터로 있고 꺼져 있지 않은지 확인합니다. 매핑에 스키마가 없으면 SQL
+Server가 EF Core의 명령에서 표를 찾는 방식 그대로, DB 사용자의 기본 스키마에서 찾고 없으면 `dbo`에서 찾습니다. 확인은
+context의 실행 전략 안에서 돌므로 `EnableRetryOnFailure`가 확인도 재시도합니다.
 
 | `Problem` | 원인 | 조치 |
 |---|---|---|
 | `MigrationMissing` | 열이 0.2.x가 만든 그대로 DB 콜레이션을 씀 | 애플리케이션의 마이그레이션을 적용하세요. [업그레이드](upgrading.md#022에서) 참고 |
-| `UnsupportedConfiguration` | 그 밖의 차이: 다른 콜레이션, 두 열의 콜레이션이 다름, 다른 열 형식, 인덱스가 없거나 다름, 표가 view나 synonym임, `AddEmailOtp` 뒤에 매핑을 바꿈. 무엇이 다른지는 메시지에 있음 | 표를 매핑에 맞추거나, 표에 맞는 비교 방식을 고르세요 |
-| `PermissionDenied` | 구조를 읽지 못함: DB 사용자가 표를 볼 수 없거나 표가 없음 | 표를 만들거나 사용자가 볼 수 있게 하세요. 아래 참고 |
-| `TransientError` | 이번 확인이 실패함(예: 시간 초과). `IsTransient`는 이때만 `true` | 요청을 다시 시도하세요 |
+| `UnsupportedConfiguration` | 그 밖의 차이: 다른 콜레이션, 두 열의 콜레이션이 다름, 다른 열 형식, 인덱스가 없거나 다르거나 꺼져 있음, 표가 view나 synonym임, `AddEmailOtp` 뒤에 매핑을 바꿈. 무엇이 다른지는 메시지에 있음 | 표를 매핑에 맞추거나, 표에 맞는 비교 방식을 고르세요 |
+| `PermissionDenied` | 구조를 읽지 못함: DB 사용자가 표나 두 열 중 하나를 볼 수 없거나 표가 없음 | 표를 만들거나 사용자가 볼 수 있게 하세요. 아래 참고 |
+| `TransientError` | 이번 확인이 실패함(예: 시간 초과, 재시도 실행 전략의 재시도 뒤에도 실패). `IsTransient`는 이때만 `true` | 요청을 다시 시도하세요 |
 
 **권한.** 표를 쓰는 데 필요한 권한 외에는 필요 없습니다. 표나 그 스키마에 `SELECT`, `INSERT`, `UPDATE`, `DELETE` 권한이
 있거나 `db_datareader`와 `db_datawriter`에 속한 사용자는 열과 그 콜레이션, 인덱스를 읽을 수 있습니다. 이런 사용자는
