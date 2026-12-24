@@ -17,6 +17,12 @@ for this change.
 - The index is created twice. On a large table, delete expired codes first with `PurgeExpiredAsync`.
 - Rolling back the migration can fail if, by then, two active codes differ only in case. The data is kept.
 
+**If you use your own `IEmailOtpEmailNormalizer`:** an email it returns with white space at the start or end is now
+rejected with `ArgumentException` for requests and verifications, before anything is stored or sent. Trim in your
+normalizer, or handle the exception. A code requested before the upgrade for such an address can no longer be
+verified; it expires as usual and `PurgeExpiredAsync` removes it. Stored rows are not changed. With the default
+normalizer nothing changes.
+
 ## From 0.2.1
 
 Version 0.2.2 fixes bugs; the [changelog](https://github.com/z0rimo/EmailOtp/blob/main/CHANGELOG.md) lists them. No

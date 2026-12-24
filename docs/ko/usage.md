@@ -8,7 +8,7 @@
 
 | 예외 | 발생 위치 | 경우 |
 |------|-----------|------|
-| `ArgumentException` | 둘 다 | 이메일이나 purpose가 비었거나 너무 길거나, 이메일에 `@`가 없음 |
+| `ArgumentException` | 둘 다 | 이메일이나 purpose가 비었거나 너무 길거나, 이메일에 `@`가 없음. 직접 만든 정규화기가 돌려준 이메일의 앞이나 뒤에 공백이 있음 |
 | `ArgumentException` | `RequestAsync` | 이메일이나 purpose가 DB에서 다른 값으로 돌아옴([열 형식](providers.md) 참고). 메일은 나가지 않음 |
 | `InvalidOperationException` | 둘 다 | `DbContext`가 변경을 저장하지 않았거나, 조회가 [지연된 복제본](providers.md)으로 가서 새 행을 다시 읽지 못함. 설정을 고쳐야 하며 재시도로는 해결되지 않음 |
 | `EmailOtpActivationException` | `RequestAsync` | 메일은 나갔지만 코드가 활성화되지 않음: 코드의 deadline이 지난 뒤 발송이 끝났거나, 나중에 요청한 코드가 이미 활성임. `EmailOtpConcurrencyException`을 상속함 |

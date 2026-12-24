@@ -17,3 +17,9 @@ of the interface (a later registration wins).
 `IEmailOtpStore` also exposes `PurgeExpiredAsync(now)` for periodic cleanup of expired rows. If you write your own
 store, `VerifyAsync` must compare email and purpose exactly, and `CreatePendingAsync` must throw if it cannot store
 them exactly as given.
+
+A custom `IEmailOtpEmailNormalizer` is used as written: EmailOtp does not trim or change its result. From 0.3.0 a
+result that starts or ends with white space is rejected with `ArgumentException`, for requests and verifications,
+before the store is called. White space is what `char.IsWhiteSpace` accepts, the same characters `string.Trim()`
+removes, so results of the default normalizer always pass. Characters that are not white space, such as a zero-width
+space (U+200B), are kept as they are.
