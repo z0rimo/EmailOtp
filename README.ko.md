@@ -140,7 +140,8 @@ EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
 - **계정을 조회할 때 이메일을 정확히 비교하세요.** DB 콜레이션 때문에 주소가 다른 계정이 나올 수 있습니다.
 - **`DbContext`를 확인하세요.** 충돌을 숨기거나 저장을 건너뛰는 `SaveChanges` 재정의나 인터셉터가 있으면 1회 사용과 시도
   제한이 깨질 수 있습니다. [Provider 참고](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/providers.md)를 보세요.
-- **PostgreSQL에서는** 인덱스 필터를 넘기세요: `modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0")`.
+- **0.2.2 이하를 PostgreSQL에서 쓴다면** 인덱스 필터를 넘기세요: `modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0")`.
+  0.3.0부터는 PostgreSQL용 필터를 알아서 고릅니다. 넘겨도 그대로 동작합니다.
 - **`IEmailOtpStore`의 `PurgeExpiredAsync`를** 주기적으로 호출해 만료된 코드를 지우세요.
 
 이유는 [보안 설명](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/design.md#보안)에 있습니다.

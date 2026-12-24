@@ -20,6 +20,10 @@
   <ItemGroup>
     <None Update="Compatibility/Baseline-*/*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Tests of API added after 0.2.2; left out when the tests run against a published package. -->
+  <ItemGroup Condition="'$(TestPublishedVersion)' != ''">
+    <Compile Remove="Compatibility/ModelOptionsBaselineTests.cs" />
+  </ItemGroup>
   <!-- Tests of behavior added after 0.2.2 check what a published package does instead. -->
   <PropertyGroup Condition="'$(TestPublishedVersion)' != ''">
     <DefineConstants>$(DefineConstants);PUBLISHED_PACKAGE</DefineConstants>
