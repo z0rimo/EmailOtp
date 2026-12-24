@@ -171,6 +171,7 @@ independent codes per purpose — `"login"`, `"email-change"`, `"password-reset"
 - [Exceptions and transactions](https://github.com/z0rimo/EmailOtp/blob/main/docs/usage.md)
 - [Providers and storage notes](https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md): tested databases, retries, indexes, column types
 - [Extending](https://github.com/z0rimo/EmailOtp/blob/main/docs/extending.md): replace the store, sender, hasher, code generator or normalizer
+- [Troubleshooting](https://github.com/z0rimo/EmailOtp/blob/main/docs/troubleshooting.md): common errors and their fixes
 - [Full index](https://github.com/z0rimo/EmailOtp/blob/main/docs/INDEX.md)
 
 ## Upgrading
