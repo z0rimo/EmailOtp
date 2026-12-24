@@ -9,10 +9,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `EmailOtpActivationException`, for a newly issued code that could not be made the active code. It derives from `EmailOtpConcurrencyException`, so existing handlers still catch it.
+- `ModelBuilder.AddEmailOtp(Action<EmailOtpModelOptions>)` sets the table name and the index filter as options. A `null` action means the defaults, so `AddEmailOtp(null)` keeps its meaning when you recompile.
 
 ### Changed
 
 - `EmailOtpConcurrencyException` is no longer sealed.
+- On PostgreSQL, the index filter `"Status" = 0` is chosen automatically. A filter you pass is still used as given, and a schema made with the filter passed explicitly needs no migration. Other providers keep `[Status] = 0`.
 
 ### Fixed
 

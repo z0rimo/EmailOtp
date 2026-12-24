@@ -38,23 +38,34 @@ internal static class Baseline
     }
 }
 
-/// <summary>Built from the model alone; no server is needed.</summary>
+/// <summary>
+/// Built from the model alone; no server is needed. The mapping is added the way 0.2.x applications add it; on
+/// PostgreSQL the 0.2.x schema was made with an explicit filter. Other ways of adding it are in
+/// <c>ModelOptionsBaselineTests</c>, which a build against a published package leaves out.
+/// </summary>
 public class SchemaBaselineTests
 {
+    internal const string PostgreSqlFilter = "\"Status\" = 0";
+
     [Theory]
     [InlineData("sqlite")]
     [InlineData("sqlserver")]
     [InlineData("postgresql")]
     public void Model_and_schema_match_0_2_0(string provider)
+        => Check(provider, b => b.AddEmailOtp(activeIndexFilter: provider == "postgresql" ? PostgreSqlFilter : null));
+
+    /// <summary>Builds the model with <paramref name="map"/> and compares it with the recorded schema.</summary>
+    internal static void Check(string provider, Action<ModelBuilder> map)
     {
-        var builder = new DbContextOptionsBuilder<TestDbContext>();
+        var builder = new DbContextOptionsBuilder<MappingDbContext>();
         _ = provider switch
         {
             "sqlite" => builder.UseSqlite("Data Source=unused"),
             "sqlserver" => builder.UseSqlServer("Server=unused"),
             _ => builder.UseNpgsql("Host=unused"),
         };
-        using var context = new TestDbContext(builder.Options, provider == "postgresql" ? "\"Status\" = 0" : null);
+        builder.ReplaceService<IModelCacheKeyFactory, MappingDbContext.KeyFactory>();
+        using var context = new MappingDbContext(builder.Options, map);
         var model = context.GetService<IDesignTimeModel>().Model;
 
         var text = new StringBuilder();
@@ -69,6 +80,20 @@ public class SchemaBaselineTests
         }
         text.AppendLine().Append(context.Database.GenerateCreateScript());
         Baseline.Check($"schema-{provider}.txt", text.ToString());
+    }
+
+    private sealed class MappingDbContext(DbContextOptions<MappingDbContext> options, Action<ModelBuilder> map)
+        : DbContext(options)
+    {
+        private readonly object _key = new();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) => map(modelBuilder);
+
+        // Each instance builds its own model, so each case is checked with its own mapping.
+        public sealed class KeyFactory : IModelCacheKeyFactory
+        {
+            public object Create(DbContext context, bool designTime) => (((MappingDbContext)context)._key, designTime);
+        }
     }
 }
 

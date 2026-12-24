@@ -3,7 +3,7 @@
 [문서 목차(영어)](../INDEX.md) | [English](../providers.md)
 
 - **시험한 DB:** `main` 브랜치의 CI가 net8.0, net9.0, net10.0에서 **SQL Server 2022**(`READ_COMMITTED_SNAPSHOT`
-  끔·켬), **PostgreSQL 17**(아래의 인덱스 필터 사용), **SQLite**로 통합 테스트를 실행합니다. 1회 사용, 새 코드로 교체,
+  끔·켬), **PostgreSQL 17**(아래의 인덱스 필터를 직접 넘김), **SQLite**로 통합 테스트를 실행합니다. 1회 사용, 새 코드로 교체,
   시도 제한, 병렬 요청과 병렬 검증을 확인합니다. 이 시험을 통과한 커밋에서만 릴리스를 게시할 수 있습니다.
   **다른 DB와 버전은 시험하지 않았습니다.** 동작할 수는 있으나 확인된 것은 아닙니다.
 - **재시도 실행 전략**(`EnableRetryOnFailure` 등)을 쓸 수 있습니다(SQL Server와 PostgreSQL에서 시험). 일시적인 오류가
@@ -25,9 +25,12 @@
   transient-lock/concurrency 충돌은 bounded retry(jitter 포함), 지속적 충돌은 transient `EmailOtpConcurrencyException`으로 표면화됩니다(요청 재시도).
 - **단일 active 슬롯**은 `(Email, Purpose) WHERE [Status] = 0` **filtered unique index**로 보장됩니다.
   partial/filtered unique index를 지원하는 provider가 필요합니다 — SQLite·SQL Server는 작성한 그대로
-  생성됩니다. PostgreSQL은 partial index는 되지만 식별자 quoting이 달라, provider에 맞는 필터를 넘기세요:
+  생성됩니다. PostgreSQL은 partial index는 되지만 식별자 quoting이 다릅니다. 0.3.0부터는 PostgreSQL용 필터
+  (`"Status" = 0`)를 알아서 고르고, 0.2.2 이하는 직접 넘겨야 합니다. 넘긴 필터는 항상 그대로 쓰므로, 다른 문법이
+  필요한 provider라면 필터를 넘기세요:
   ```csharp
-  modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0"); // 예: PostgreSQL
+  modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0"); // 0.2.2 이하, PostgreSQL
+  modelBuilder.AddEmailOtp(o => o.ActiveIndexFilter = "..."); // 0.3.0부터, 옵션으로 지정
   ```
   이 인덱스는 DB 콜레이션을 따릅니다. 콜레이션이 서로 다른 두 주소를 같다고 보면 두 주소가 한 슬롯을 함께 씁니다. 한
   주소로 코드를 요청하면 다른 주소의 active 코드가 교체되지만, 어느 코드도 상대 주소로는 검증되지 않습니다. 요청 제한의
