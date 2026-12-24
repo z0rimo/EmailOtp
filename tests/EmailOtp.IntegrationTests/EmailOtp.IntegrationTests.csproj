@@ -27,6 +27,7 @@
   <ItemGroup Condition="'$(TestPublishedVersion)' != '' And '$(TestPackageBaseline)' == 'true'">
     <Compile Remove="Compatibility/ModelOptionsBaselineTests.cs" />
     <Compile Remove="Compatibility/SqlServerCollationMigrationTests.cs" />
+    <Compile Remove="WhiteSpaceRuleTests.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(TestPublishedVersion)' != '' And '$(TestPackageBaseline)' == 'true'">
     <DefineConstants>$(DefineConstants);PACKAGE_BASELINE</DefineConstants>

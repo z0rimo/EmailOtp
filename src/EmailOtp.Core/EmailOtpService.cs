@@ -134,6 +134,10 @@ internal sealed class EmailOtpService : IEmailOtpService
     {
         if (string.IsNullOrWhiteSpace(email) || !email.Contains('@'))
             throw new ArgumentException("Not a valid email address.", nameof(email));
+        // The result of a custom normalizer is not trimmed or changed. White space is what char.IsWhiteSpace says,
+        // the same rule string.Trim() uses, so a result of the default normalizer always passes.
+        if (char.IsWhiteSpace(email[0]) || char.IsWhiteSpace(email[^1]))
+            throw new ArgumentException("The normalized email must not start or end with white space.", nameof(email));
         if (email.Length > _options.MaxEmailLength)
             throw new ArgumentException($"Email exceeds the maximum length of {_options.MaxEmailLength}.", nameof(email));
     }
