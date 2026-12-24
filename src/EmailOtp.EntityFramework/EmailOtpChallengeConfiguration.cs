@@ -12,7 +12,9 @@ namespace EmailOtp.EntityFramework;
 ///         active challenge per slot at the database level;</item>
 ///   <item><see cref="EmailOtpChallenge.RowVersion"/> is an optimistic-concurrency token (rotated by the
 ///         store) so consume/attempt updates are compare-and-set on any provider, including SQLite;</item>
-///   <item>DateTimeOffset is stored as UtcTicks(long) so comparisons translate across providers.</item>
+///   <item>DateTimeOffset is stored as UtcTicks(long) so comparisons translate across providers;</item>
+///   <item>on SQL Server, Email and Purpose use a binary collation, so the index and every lookup compare them
+///         exactly, as the store does.</item>
 /// </list>
 /// </summary>
 internal sealed class EmailOtpChallengeConfiguration : IEntityTypeConfiguration<EmailOtpChallenge>
@@ -33,16 +35,38 @@ internal sealed class EmailOtpChallengeConfiguration : IEntityTypeConfiguration<
     internal static string DefaultActiveIndexFilterFor(ModelBuilder modelBuilder)
         => IsPostgreSql(modelBuilder) ? PostgreSqlActiveIndexFilter : DefaultActiveIndexFilter;
 
-    private static bool IsPostgreSql(ModelBuilder modelBuilder)
-        => modelBuilder.Model.GetAnnotations().Any(a => a.Name.StartsWith("Npgsql:", StringComparison.Ordinal));
+    /// <summary>
+    /// Collation of Email and Purpose on SQL Server. Binary, so values are equal only if they are the same code
+    /// points; the case-, accent- and width-insensitive collations SQL Server uses by default treat some different
+    /// addresses as equal. The <c>_100_</c> version compares supplementary characters by code point too.
+    /// </summary>
+    internal const string SqlServerBinaryCollation = "Latin1_General_100_BIN2";
+
+    /// <summary>
+    /// The collation of Email and Purpose for the provider of <paramref name="modelBuilder"/>, recognized like
+    /// <see cref="DefaultActiveIndexFilterFor"/>: <see cref="SqlServerBinaryCollation"/> on SQL Server, otherwise
+    /// <see langword="null"/>, which keeps the database collation.
+    /// </summary>
+    internal static string? DefaultTextCollationFor(ModelBuilder modelBuilder)
+        => IsSqlServer(modelBuilder) ? SqlServerBinaryCollation : null;
+
+    private static bool IsPostgreSql(ModelBuilder modelBuilder) => HasAnnotationFrom(modelBuilder, "Npgsql:");
+
+    private static bool IsSqlServer(ModelBuilder modelBuilder) => HasAnnotationFrom(modelBuilder, "SqlServer:");
+
+    private static bool HasAnnotationFrom(ModelBuilder modelBuilder, string prefix)
+        => modelBuilder.Model.GetAnnotations().Any(a => a.Name.StartsWith(prefix, StringComparison.Ordinal));
 
     private readonly string _tableName;
     private readonly string _activeIndexFilter;
+    private readonly string? _textCollation;
 
-    public EmailOtpChallengeConfiguration(string? tableName = null, string? activeIndexFilter = null)
+    public EmailOtpChallengeConfiguration(
+        string? tableName = null, string? activeIndexFilter = null, string? textCollation = null)
     {
         _tableName = tableName ?? DefaultTableName;
         _activeIndexFilter = activeIndexFilter ?? DefaultActiveIndexFilter;
+        _textCollation = textCollation;
     }
 
     public void Configure(EntityTypeBuilder<EmailOtpChallenge> builder)
@@ -50,8 +74,13 @@ internal sealed class EmailOtpChallengeConfiguration : IEntityTypeConfiguration<
         builder.ToTable(_tableName);
         builder.HasKey(x => x.Id);
 
-        builder.Property(x => x.Email).IsRequired().HasMaxLength(EmailOtpSchema.EmailColumnLength);
-        builder.Property(x => x.Purpose).IsRequired().HasMaxLength(EmailOtpSchema.PurposeColumnLength);
+        var email = builder.Property(x => x.Email).IsRequired().HasMaxLength(EmailOtpSchema.EmailColumnLength);
+        var purpose = builder.Property(x => x.Purpose).IsRequired().HasMaxLength(EmailOtpSchema.PurposeColumnLength);
+        if (_textCollation is not null)
+        {
+            email.UseCollation(_textCollation);
+            purpose.UseCollation(_textCollation);
+        }
         builder.Property(x => x.CodeHash).IsRequired().HasMaxLength(EmailOtpSchema.CodeHashColumnBytes);
         builder.Property(x => x.Status).IsRequired();
         builder.Property(x => x.AttemptCount).IsRequired();

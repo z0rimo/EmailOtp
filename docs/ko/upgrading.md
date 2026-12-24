@@ -2,6 +2,19 @@
 
 [문서 목차(영어)](../INDEX.md) | [English](../upgrading.md)
 
+## 0.2.2에서
+
+**SQL Server에서는 마이그레이션이 필요합니다.** 0.3.0은 `Email`과 `Purpose`를 이진 콜레이션 `Latin1_General_100_BIN2`로
+매핑하므로, EmailOtp와 마찬가지로 DB도 두 값을 정확히 비교합니다. 다른 DB는 이 변경 때문에 마이그레이션할 필요가 없습니다.
+
+- EF Core 도구로 마이그레이션을 추가하고(예: `dotnet ef migrations add EmailOtpBinaryCollation`) 0.3.0을 배포할 때
+  적용하세요. 도구가 생성한 마이그레이션을 그대로 쓰세요. 생성된 마이그레이션은 열마다 인덱스
+  `IX_EmailOtpChallenges_Email_Purpose`를 지우고, 열을 바꾸고, 인덱스를 다시 만듭니다. 손으로 쓴 마이그레이션은 인덱스를
+  빠뜨려 실패할 수 있습니다.
+- 생성된 마이그레이션은 `Email`이나 `Purpose`에 DB에서 직접 붙인 기본값을 지웁니다. EmailOtp는 기본값을 두지 않습니다.
+- 인덱스를 두 번 만듭니다. 표가 크면 먼저 `PurgeExpiredAsync`로 만료된 코드를 지우세요.
+- 그사이 대소문자만 다른 active 코드가 두 개 생겼으면 마이그레이션 되돌리기가 실패할 수 있습니다. 데이터는 보존됩니다.
+
 ## 0.2.1에서
 
 0.2.2는 버그를 고칩니다. 목록은 [변경 기록(영어)](https://github.com/z0rimo/EmailOtp/blob/main/CHANGELOG.md)에 있습니다.

@@ -12,6 +12,8 @@ namespace EmailOtp.IntegrationTests.Compatibility;
 
 /// <summary>
 /// Compares the EF model, the schema and the SQL commands with files recorded from the published 0.2.0 package.
+/// On SQL Server, 0.3.0 changed the schema on purpose; its schema is compared with Baseline-0.3.0, and
+/// <c>SqlServerCollationMigrationTests</c> checks the migration between the two.
 /// <list type="bullet">
 ///   <item>schema-*: a difference means existing applications need a migration. Do not re-record to make it pass.</item>
 ///   <item>commands-*: may change with the store. Re-record from the current source and review the diff.</item>
@@ -21,19 +23,22 @@ namespace EmailOtp.IntegrationTests.Compatibility;
 /// </summary>
 internal static class Baseline
 {
-    private const string Folder = "Baseline-0.2.0";
+    public const string Folder = "Baseline-0.2.0";
 
-    public static void Check(string name, string actual, [CallerFilePath] string source = "")
+    /// <summary>Schema changed on SQL Server: Email and Purpose use a binary collation.</summary>
+    public const string Folder030 = "Baseline-0.3.0";
+
+    public static void Check(string name, string actual, string folderName = Folder, [CallerFilePath] string source = "")
     {
         actual = actual.ReplaceLineEndings("\n").TrimEnd() + "\n";
         if (Environment.GetEnvironmentVariable("EMAILOTP_RECORD_BASELINE") == "1")
         {
-            var folder = Path.Combine(Path.GetDirectoryName(source)!, Folder);
+            var folder = Path.Combine(Path.GetDirectoryName(source)!, folderName);
             Directory.CreateDirectory(folder);
             File.WriteAllText(Path.Combine(folder, name), actual);
             return;
         }
-        var expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Compatibility", Folder, name));
+        var expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Compatibility", folderName, name));
         Assert.Equal(expected.ReplaceLineEndings("\n"), actual);
     }
 }
@@ -41,7 +46,8 @@ internal static class Baseline
 /// <summary>
 /// Built from the model alone; no server is needed. The mapping is added the way 0.2.x applications add it; on
 /// PostgreSQL the 0.2.x schema was made with an explicit filter. Other ways of adding it are in
-/// <c>ModelOptionsBaselineTests</c>, which a build against a 0.2.2 or earlier package leaves out.
+/// <c>ModelOptionsBaselineTests</c>, which a build against a 0.2.2 or earlier package leaves out. SQLite and
+/// PostgreSQL still match 0.2.0; SQL Server matches 0.3.0, or 0.2.0 for a 0.2.2 or earlier package.
 /// </summary>
 public class SchemaBaselineTests
 {
@@ -51,11 +57,21 @@ public class SchemaBaselineTests
     [InlineData("sqlite")]
     [InlineData("sqlserver")]
     [InlineData("postgresql")]
-    public void Model_and_schema_match_0_2_0(string provider)
+    public void Model_and_schema_match_the_baseline(string provider)
         => Check(provider, b => b.AddEmailOtp(activeIndexFilter: provider == "postgresql" ? PostgreSqlFilter : null));
 
+    /// <summary>The baseline of the library under test for <paramref name="provider"/>.</summary>
+    internal static string FolderFor(string provider)
+#if PACKAGE_BASELINE
+        => Baseline.Folder;
+#else
+        => provider == "sqlserver" ? Baseline.Folder030 : Baseline.Folder;
+#endif
+
     /// <summary>Builds the model with <paramref name="map"/> and compares it with the recorded schema.</summary>
-    internal static void Check(string provider, Action<ModelBuilder> map)
+    internal static void Check(string provider, Action<ModelBuilder> map) => Check(provider, map, FolderFor(provider));
+
+    internal static void Check(string provider, Action<ModelBuilder> map, string folder)
     {
         var builder = new DbContextOptionsBuilder<MappingDbContext>();
         _ = provider switch
@@ -79,7 +95,7 @@ public class SchemaBaselineTests
                     $"max={p.GetMaxLength()}, token={p.IsConcurrencyToken}, generated={p.ValueGenerated}, collation={p.GetCollation()}");
         }
         text.AppendLine().Append(context.Database.GenerateCreateScript());
-        Baseline.Check($"schema-{provider}.txt", text.ToString());
+        Baseline.Check($"schema-{provider}.txt", text.ToString(), folder);
     }
 
     private sealed class MappingDbContext(DbContextOptions<MappingDbContext> options, Action<ModelBuilder> map)

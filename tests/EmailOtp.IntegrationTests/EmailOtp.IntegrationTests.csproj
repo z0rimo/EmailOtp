@@ -22,9 +22,11 @@
     <None Update="Compatibility/Baseline-*/*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- TestPackageBaseline=true: the package is 0.2.2 or earlier. Tests of API added after 0.2.2 are left out, and
-       tests of behavior changed after it expect what 0.2.2 does. A package of this commit needs neither. -->
+       tests of behavior changed after it expect what 0.2.2 does: on SQL Server, the 0.2 schema, so the tests of the
+       migration to the 0.3 schema are left out too. A package of this commit needs neither. -->
   <ItemGroup Condition="'$(TestPublishedVersion)' != '' And '$(TestPackageBaseline)' == 'true'">
     <Compile Remove="Compatibility/ModelOptionsBaselineTests.cs" />
+    <Compile Remove="Compatibility/SqlServerCollationMigrationTests.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(TestPublishedVersion)' != '' And '$(TestPackageBaseline)' == 'true'">
     <DefineConstants>$(DefineConstants);PACKAGE_BASELINE</DefineConstants>

@@ -4,7 +4,8 @@ using Microsoft.EntityFrameworkCore;
 namespace EmailOtp.IntegrationTests.Compatibility;
 
 /// <summary>
-/// The options overload, and the filter chosen for PostgreSQL when none is passed, give the recorded 0.2.x schema.
+/// The options overload, and the filter chosen for PostgreSQL when none is passed, give the recorded schema: 0.2.x,
+/// and on SQL Server 0.3.0.
 /// Uses API added after 0.2.2, so a build against a 0.2.2 or earlier package (TestPackageBaseline) leaves this file out.
 /// </summary>
 public class ModelOptionsBaselineTests
@@ -17,7 +18,7 @@ public class ModelOptionsBaselineTests
     [InlineData("postgresql", "options-filter")]
     [InlineData("postgresql", "positional")]
     [InlineData("postgresql", "options-null")]
-    public void Model_and_schema_match_0_2_0(string provider, string mapping)
+    public void Model_and_schema_match_the_baseline(string provider, string mapping)
     {
         Action<ModelBuilder> map = mapping switch
         {
