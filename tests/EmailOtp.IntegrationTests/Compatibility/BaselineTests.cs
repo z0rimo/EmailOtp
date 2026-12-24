@@ -13,7 +13,8 @@ namespace EmailOtp.IntegrationTests.Compatibility;
 /// <summary>
 /// Compares the EF model, the schema and the SQL commands with files recorded from the published 0.2.0 package.
 /// On SQL Server, 0.3.0 changed the schema on purpose; its schema is compared with Baseline-0.3.0, and
-/// <c>SqlServerCollationMigrationTests</c> checks the migration between the two.
+/// <c>SqlServerCollationMigrationTests</c> checks the migration between the two. Its commands are also compared with
+/// Baseline-0.3.0, because 0.3.0 checks the schema before each code is issued.
 /// <list type="bullet">
 ///   <item>schema-*: a difference means existing applications need a migration. Do not re-record to make it pass.</item>
 ///   <item>commands-*: may change with the store. Re-record from the current source and review the diff.</item>
@@ -138,8 +139,14 @@ public abstract class CommandBaselineTests(string provider)
         recorder.Step("purge");
         Assert.Equal(3, await app.PurgeExpiredAsync(DateTimeOffset.UtcNow.AddDays(1)));
 
-        // EF Core writes slightly different SQL in each major version.
-        Baseline.Check($"commands-{provider}-ef{typeof(DbContext).Assembly.GetName().Version!.Major}.txt", recorder.ToString());
+        // EF Core writes slightly different SQL in each major version. From 0.3.0 SQL Server also reads the table's
+        // structure before each code is issued.
+#if PACKAGE_BASELINE
+        var folder = Baseline.Folder;
+#else
+        var folder = provider == "sqlserver" ? Baseline.Folder030 : Baseline.Folder;
+#endif
+        Baseline.Check($"commands-{provider}-ef{typeof(DbContext).Assembly.GetName().Version!.Major}.txt", recorder.ToString(), folder);
     }
 
     private sealed class Recorder : DbCommandInterceptor

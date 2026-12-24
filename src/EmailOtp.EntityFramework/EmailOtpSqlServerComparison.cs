@@ -14,8 +14,9 @@ public enum EmailOtpSqlServerComparison
 
     /// <summary>
     /// Protects less than <see cref="Binary"/>. The columns keep the database's default collation, as in 0.2.x, so no
-    /// migration is needed. If that collation treats two different addresses as equal, requesting a code for one can
-    /// end the active code of the other. A code still verifies only for the address and purpose it was issued for.
+    /// migration is needed. A request for an address that collation treats as equal to another user's address can make
+    /// that user's code in progress invalid. It does not let anyone sign in as that user: a code still verifies only
+    /// for the address and purpose it was issued for, and only once.
     /// </summary>
     DatabaseCollation = 1,
 }

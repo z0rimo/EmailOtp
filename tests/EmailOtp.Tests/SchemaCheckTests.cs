@@ -207,6 +207,68 @@ public class SchemaCheckTests
             "lack permission to see it, or the table does not exist");
     }
 
+    // Without VIEW DEFINITION on the table, SQL Server returns NULL for filter_definition and everything else as is.
+
+    public static TheoryData<string, string, EmailOtpSchemaProblem?> WithoutFilterText() => new()
+    {
+        { "binary", Binary, null },
+        { "binary", DatabaseDefault, EmailOtpSchemaProblem.MigrationMissing },
+        { "binary", "Korean_Wansung_CI_AS", EmailOtpSchemaProblem.UnsupportedConfiguration },
+        { "database", DatabaseDefault, null },
+        { "database", Binary, EmailOtpSchemaProblem.UnsupportedConfiguration },
+    };
+
+    [Theory, MemberData(nameof(WithoutFilterText))]
+    public void An_unreadable_filter_text_skips_only_the_filter_text(string mode, string collation, EmailOtpSchemaProblem? problem)
+    {
+        var expected = mode == "binary" ? ExpectedFor(b => b.AddEmailOtp()) : DatabaseCollationMode();
+
+        var ex = Compare(expected, Table(collation) with { Filter = null });
+
+        Assert.Equal(problem, ex?.Problem);
+    }
+
+    [Theory]
+    [InlineData("no index")]
+    [InlineData("not unique")]
+    [InlineData("no filter")]
+    [InlineData("other keys")]
+    public void An_unreadable_filter_text_still_needs_the_unique_filtered_index(string change)
+    {
+        var found = Table(Binary) with { Filter = null };
+        found = change switch
+        {
+            "no index" => found with { IndexFound = false, IndexKeys = [] },
+            "not unique" => found with { IsUnique = false },
+            "no filter" => found with { HasFilter = false },
+            _ => found with { IndexKeys = ["Purpose", "Email"] },
+        };
+
+        AssertProblem(EmailOtpSchemaProblem.UnsupportedConfiguration, Compare(ExpectedFor(b => b.AddEmailOtp()), found),
+            "is missing or is not the unique index");
+    }
+
+    [Theory]
+    [InlineData("email")]
+    [InlineData("purpose")]
+    [InlineData("database")]
+    public void An_unreadable_collation_is_never_taken_as_correct(string unreadable)
+    {
+        foreach (var expected in new[] { ExpectedFor(b => b.AddEmailOtp()), DatabaseCollationMode() })
+        {
+            var collation = expected.Comparison == EmailOtpSqlServerComparison.Binary ? Binary : DatabaseDefault;
+            var found = Table(collation);
+            found = unreadable switch
+            {
+                "email" => found with { Columns = [Email(collation) with { Collation = null }, Purpose(collation)] },
+                "purpose" => found with { Columns = [Email(collation), Purpose(collation) with { Collation = null }] },
+                _ => found with { DatabaseCollation = null },
+            };
+
+            AssertProblem(EmailOtpSchemaProblem.PermissionDenied, Compare(expected, found), "lack permission to see it");
+        }
+    }
+
     [Theory]
     [InlineData("([Status]=(0))", "[Status] = 0")]
     [InlineData("([Status]=(0))", "\"Status\" = 0")]

@@ -43,10 +43,13 @@
   equal, they share one slot: requesting a code for one replaces the active code of the other, although neither code
   verifies for the other address. Don't key rate limits on the exact email string alone; also use the client IP or
   another signal.
+- **Schema check on SQL Server:** before each code is issued, EmailOtp checks the table; see
+  [below](#schema-check-on-sql-server).
 - **Column types:** the database must return the email and purpose exactly as they were saved. The default mapping
   does. If you changed it so that a value comes back different, `RequestAsync` throws `ArgumentException` before the
   mail is sent. Examples are a non-Unicode column (`varchar` on SQL Server) that cannot hold every character of the
-  address, a fixed-length column that pads the value, and a value converter that changes its casing.
+  address, a fixed-length column that pads the value, and a value converter that changes its casing. On SQL Server,
+  the [schema check](#schema-check-on-sql-server) stops requests on a column that is not `nvarchar` before that.
 - **Read from the primary database.** `RequestAsync` reads the new row back before sending the mail. If your
   application sends queries to a read replica that lags behind, `RequestAsync` can throw `InvalidOperationException`
   and send no mail. The message then points to `SaveChanges` overrides, which are not the cause in this case.
@@ -70,3 +73,58 @@
   need history. It runs one `DELETE` statement through EF Core (`ExecuteDeleteAsync`), so your global query
   filters apply and rows your `DbContext` tracks are left alone. From 0.3.0 it also works when an application on
   .NET 8 uses EF Core 9: the method is looked up once by reflection. Trimming and Native AOT are not tested.
+
+## Schema check on SQL Server
+
+From 0.3.0, before each code is issued on SQL Server, EmailOtp reads the structure of its table with your
+application's database user and compares it with the mapping. If they differ, `RequestAsync` throws
+`EmailOtpSchemaException` before anything is saved or mailed. Codes issued earlier still verify. The check runs on
+every request and nothing is cached, so a migration takes effect with the next request. It cannot be turned off.
+
+It checks that `Email` and `Purpose` are `nvarchar` of the mapped length with the collation of the chosen
+[comparison](#comparison-modes), and that the table has the filtered unique index on `(Email, Purpose)` with the mapped
+filter.
+
+| `Problem` | Cause | What to do |
+|---|---|---|
+| `MigrationMissing` | The columns still have the database collation, as 0.2.x created them. | Apply your application's migrations; see [Upgrading](upgrading.md#from-022). |
+| `UnsupportedConfiguration` | Anything else that differs: another collation, the two columns differ, another column type, the index is missing or different, the table is a view or synonym, or the mapping was changed after `AddEmailOtp`. The message says which. | Make the table match the mapping, or choose the comparison that matches the table. |
+| `PermissionDenied` | The structure could not be read: the database user cannot see the table, or the table does not exist. | Create the table, or let the user see it; see below. |
+| `TransientError` | The check failed this time, for example after a timeout. `IsTransient` is `true` only here. | Retry the request. |
+
+**Permissions.** The check needs nothing beyond the permissions to use the table. A user with `SELECT`, `INSERT`,
+`UPDATE` and `DELETE` on the table or its schema, or in `db_datareader` and `db_datawriter`, can read the columns,
+their collations and the index. Such a user cannot read the text of the index filter, so the check then does not
+compare it; it still checks that the index is unique, filtered and on `(Email, Purpose)`. Grant `VIEW DEFINITION` on
+the table if you want the filter compared too. If the columns or their collations cannot be read, for example because
+`VIEW DEFINITION` on the table is denied, requests stop with `PermissionDenied`.
+
+A schema change made between the check and the insert of the same request is not seen by that request.
+
+Azure SQL Database is recognized like SQL Server, but it is not tested.
+
+### Comparison modes
+
+Choose with `EmailOtpModelOptions.SqlServerComparison`. Other providers ignore it.
+
+- **`Binary`** (default): `Email` and `Purpose` use `Latin1_General_100_BIN2`, so the database compares them exactly.
+- **`DatabaseCollation`** protects less. The columns keep the database collation, as in 0.2.x, so you can update the
+  packages before you apply the migration. When someone requests a code for an address that the database collation
+  treats as equal to another user's address, that user's code in progress can become invalid, and they have to request
+  a new one. It does not let anyone sign in as that user: a code still verifies only for the address and purpose it
+  was sent to, and only once. `Binary` does not have this limit. Move to `Binary` when you can.
+  ```csharp
+  modelBuilder.AddEmailOtp(o => o.SqlServerComparison = EmailOtpSqlServerComparison.DatabaseCollation);
+  ```
+  The choice is stored in the model as the entity annotation `EmailOtp:SqlServerComparison`, which the check reads, so
+  your next migration snapshot includes it. Choose the mode with the option. Don't set the annotation or a collation on
+  these columns yourself: the check reports a mapping changed that way as `UnsupportedConfiguration`.
+
+**Switching modes** changes the columns, so add a migration and apply it. Until it is applied, requests stop:
+`MigrationMissing` after switching to `Binary`, `UnsupportedConfiguration` after switching to `DatabaseCollation`.
+
+**If the database collation changes** while you use `DatabaseCollation` (SQL Server only allows that after the index
+`IX_EmailOtpChallenges_Email_Purpose` is dropped), the columns keep the old collation and
+requests stop with `UnsupportedConfiguration`. Either change both columns to the new database collation (drop the
+index `IX_EmailOtpChallenges_Email_Purpose`, change each column with `COLLATE DATABASE_DEFAULT`, and create the index
+again with the same filter), or move to `Binary` with a migration.

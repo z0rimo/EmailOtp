@@ -1,9 +1,9 @@
-using System.Data;
 using System.Data.Common;
 using EmailOtp;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace EmailOtp.EntityFramework;
@@ -13,7 +13,10 @@ namespace EmailOtp.EntityFramework;
 /// Purpose as <c>nvarchar</c> of the mapped length, with the collation of the chosen
 /// <see cref="EmailOtpSqlServerComparison"/>, and the filtered unique index on (Email, Purpose). Anything else, including
 /// a check that could not run, stops the request with <see cref="EmailOtpSchemaException"/> before anything is saved
-/// or mailed. It runs on every request, with the application's own database user; nothing is cached, so a migration
+/// or mailed. The columns and the database collation must be readable, or the request stops with
+/// <see cref="EmailOtpSchemaProblem.PermissionDenied"/>. The text of the index filter is the one thing a user without
+/// <c>VIEW DEFINITION</c> on the table cannot read (SQL Server returns <c>NULL</c> for it); it is then not compared,
+/// and the index must still be unique, filtered and on (Email, Purpose). The 0.3.0 migration does not change the filter. It runs on every request, with the application's own database user; nothing is cached, so a migration
 /// takes effect with the next request.
 /// </summary>
 internal static class SqlServerSchemaCheck
@@ -135,47 +138,50 @@ internal static class SqlServerSchemaCheck
         string? ObjectType, string? DatabaseCollation, IReadOnlyList<Column> Columns,
         bool IndexFound, bool IsUnique, bool HasFilter, string? Filter, IReadOnlyList<string> IndexKeys);
 
+    /// <summary>
+    /// Runs the query as EF Core runs its own commands: on the context's connection and transaction, with its command
+    /// timeout, logging and interceptors.
+    /// </summary>
     private static async Task<Found> ReadAsync(DbContext db, Expected expected, CancellationToken cancellationToken)
     {
-        var database = db.Database;
-        await database.OpenConnectionAsync(cancellationToken);
-        try
+        var text = db.GetService<IRelationalTypeMappingSource>().FindMapping(typeof(string))!;
+        var builder = db.GetService<IRelationalCommandBuilderFactory>().Create().Append(Sql);
+        var values = new Dictionary<string, object?>
         {
-            await using var command = database.GetDbConnection().CreateCommand();
-            command.CommandText = Sql;
-            command.Transaction = database.CurrentTransaction?.GetDbTransaction();
-            if (database.GetCommandTimeout() is { } timeout)
-                command.CommandTimeout = timeout;
-            Add(command, "@schema", expected.Schema);
-            Add(command, "@table", expected.TableName);
-            Add(command, "@email", expected.Email);
-            Add(command, "@purpose", expected.Purpose);
-            Add(command, "@index", expected.Index);
+            ["schema"] = expected.Schema,
+            ["table"] = expected.TableName,
+            ["email"] = expected.Email,
+            ["purpose"] = expected.Purpose,
+            ["index"] = expected.Index,
+        };
+        foreach (var name in values.Keys)
+            builder.AddParameter(name, "@" + name, text, nullable: true);
 
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            string? objectType = null, databaseCollation = null;
-            if (await reader.ReadAsync(cancellationToken))
-                (objectType, databaseCollation) = (reader.GetString(0).Trim(), NullableString(reader, 1));
+        await using var result = await builder.Build().ExecuteReaderAsync(
+            new RelationalCommandParameterObject(
+                db.GetService<IRelationalConnection>(), values, null, db,
+                db.GetService<IRelationalCommandDiagnosticsLogger>()),
+            cancellationToken);
+        var reader = result.DbDataReader;
 
-            await reader.NextResultAsync(cancellationToken);
-            var columns = new List<Column>();
-            while (await reader.ReadAsync(cancellationToken))
-                columns.Add(new Column(reader.GetString(0), reader.GetString(1), reader.GetInt16(2), NullableString(reader, 3)));
+        string? objectType = null, databaseCollation = null;
+        if (await reader.ReadAsync(cancellationToken))
+            (objectType, databaseCollation) = (reader.GetString(0).Trim(), NullableString(reader, 1));
 
-            await reader.NextResultAsync(cancellationToken);
-            var (indexFound, unique, hasFilter, filter, keys) = (false, false, false, (string?)null, new List<string>());
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                (indexFound, unique, hasFilter, filter) = (true, reader.GetBoolean(0), reader.GetBoolean(1), NullableString(reader, 2));
-                if (!reader.IsDBNull(3))
-                    keys.Add(reader.GetString(3));
-            }
-            return new Found(objectType, databaseCollation, columns, indexFound, unique, hasFilter, filter, keys);
-        }
-        finally
+        await reader.NextResultAsync(cancellationToken);
+        var columns = new List<Column>();
+        while (await reader.ReadAsync(cancellationToken))
+            columns.Add(new Column(reader.GetString(0), reader.GetString(1), reader.GetInt16(2), NullableString(reader, 3)));
+
+        await reader.NextResultAsync(cancellationToken);
+        var (indexFound, unique, hasFilter, filter, keys) = (false, false, false, (string?)null, new List<string>());
+        while (await reader.ReadAsync(cancellationToken))
         {
-            await database.CloseConnectionAsync();
+            (indexFound, unique, hasFilter, filter) = (true, reader.GetBoolean(0), reader.GetBoolean(1), NullableString(reader, 2));
+            if (!reader.IsDBNull(3))
+                keys.Add(reader.GetString(3));
         }
+        return new Found(objectType, databaseCollation, columns, indexFound, unique, hasFilter, filter, keys);
     }
 
     /// <summary>The problem with <paramref name="found"/>, or <see langword="null"/> if it is what the model expects.</summary>
@@ -197,9 +203,15 @@ internal static class SqlServerSchemaCheck
             if (column.Type != "nvarchar" || column.MaxLength != 2 * length)
                 return Unsupported(table, $"the column {column.Name} is not nvarchar({length})");
 
+        // The collations decide the result: if one cannot be read, nothing about them is assumed.
+        if (email.Collation is null || purpose.Collation is null || found.DatabaseCollation is null)
+            return Unreadable(table, null);
+
+        // Without VIEW DEFINITION the filter text reads as NULL while has_filter is still 1: only the text is skipped.
+        var filterReadable = found.Filter is not null;
         if (!found.IndexFound || !found.IsUnique || !found.HasFilter
             || !found.IndexKeys.SequenceEqual([expected.Email, expected.Purpose])
-            || NormalizeFilter(found.Filter) != NormalizeFilter(expected.Filter))
+            || (filterReadable && NormalizeFilter(found.Filter) != NormalizeFilter(expected.Filter)))
             return Unsupported(table,
                 $"the index {expected.Index} is missing or is not the unique index on ({expected.Email}, {expected.Purpose}) " +
                 "with the mapped filter");
@@ -253,16 +265,6 @@ internal static class SqlServerSchemaCheck
             ? null
             : new string(filter.Where(c => !char.IsWhiteSpace(c) && c is not ('[' or ']' or '(' or ')' or '"')).ToArray())
                 .ToLowerInvariant();
-
-    private static void Add(DbCommand command, string name, string? value)
-    {
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = name;
-        parameter.DbType = DbType.String;
-        parameter.Size = 128;
-        parameter.Value = (object?)value ?? DBNull.Value;
-        command.Parameters.Add(parameter);
-    }
 
     private static string? NullableString(DbDataReader reader, int ordinal)
         => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
