@@ -31,7 +31,7 @@ public abstract class WhiteSpaceRuleTests : IAsyncLifetime
         await Assert.ThrowsAsync<ArgumentException>(() => app.VerifyAsync("input", "123456"));
 
         Assert.Equal(0, app.Outbox.Count);
-        Assert.Equal("0", await _database.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges"));
+        Assert.Equal("0", await _database.ScalarAsync($"SELECT COUNT(*) FROM {Q("EmailOtpChallenges")}"));
     }
 
     [Fact]
@@ -40,7 +40,8 @@ public abstract class WhiteSpaceRuleTests : IAsyncLifetime
         await using var app = _database.CreateApp();
         var code = await app.RequestCodeAsync("user@example.com");
         // As a custom normalizer that did not trim could have saved it before 0.3.0.
-        await _database.ScalarAsync("UPDATE EmailOtpChallenges SET Email = 'user@example.com ' WHERE Email = 'user@example.com'");
+        await _database.ScalarAsync(
+            $"UPDATE {Q("EmailOtpChallenges")} SET {Q("Email")} = 'user@example.com ' WHERE {Q("Email")} = 'user@example.com'");
         var before = await RowAsync();
 
         await using var keeping = _database.CreateApp(normalizer: new Fixed("user@example.com "));
@@ -54,10 +55,13 @@ public abstract class WhiteSpaceRuleTests : IAsyncLifetime
 
     private Task<string?> RowAsync()
         => _database.ScalarAsync(
-            "SELECT Email || '|' || CAST(Status AS varchar(10)) || '|' || CAST(AttemptCount AS varchar(10)) FROM EmailOtpChallenges"
-                .Replace("||", ConcatOperator));
+            $"SELECT {Q("Email")} || '|' || CAST({Q("Status")} AS varchar(10)) || '|' || CAST({Q("AttemptCount")} AS varchar(10)) " +
+            $"FROM {Q("EmailOtpChallenges")}".Replace("||", ConcatOperator));
 
     protected virtual string ConcatOperator => "||";
+
+    /// <summary>A quoted identifier; PostgreSQL folds unquoted names to lower case.</summary>
+    protected virtual string Q(string name) => name;
 
     private sealed class Fixed(string normalized) : IEmailOtpEmailNormalizer
     {
@@ -93,4 +97,6 @@ public sealed class SqlServerWhiteSpaceRuleTests : WhiteSpaceRuleTests
 public sealed class PostgreSqlWhiteSpaceRuleTests : WhiteSpaceRuleTests
 {
     protected override async Task<TestDatabase> CreateDatabaseAsync() => await PostgreSqlDatabase.CreateAsync();
+
+    protected override string Q(string name) => $"\"{name}\"";
 }
