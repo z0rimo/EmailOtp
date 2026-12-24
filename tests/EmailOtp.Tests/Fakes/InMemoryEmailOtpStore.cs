@@ -65,6 +65,8 @@ public sealed class InMemoryEmailOtpStore : IEmailOtpStore
         }
     }
 
+    private static bool IsIssuedLater(Row other, Row challenge) => other.CreatedAt > challenge.CreatedAt;
+
     public Task<EmailOtpActivationResult> ActivateAsync(
         Guid challengeId, TimeSpan lifetime, CancellationToken cancellationToken = default)
     {
@@ -78,14 +80,21 @@ public sealed class InMemoryEmailOtpStore : IEmailOtpStore
             if (pending.Status == TestChallengeStatus.Active)
                 return Task.FromResult(new EmailOtpActivationResult(pending.ExpiresAt));
             if (pending.Status != TestChallengeStatus.PendingDelivery)
-                throw new EmailOtpConcurrencyException("Challenge is not pending activation.");
+                throw new EmailOtpActivationException("Challenge is not pending activation.");
 
             var now = _clock.GetUtcNow();
             if (now >= pending.ExpiresAt)
             {
                 pending.Status = TestChallengeStatus.Expired;
-                throw new EmailOtpConcurrencyException(
+                throw new EmailOtpActivationException(
                     "Challenge could not be activated: its pending-delivery deadline has passed. Request a new code.");
+            }
+
+            if (_store.Values.Any(c => c.Email == pending.Email && c.Purpose == pending.Purpose
+                    && c.Status == TestChallengeStatus.Active && IsIssuedLater(c, pending)))
+            {
+                pending.Status = TestChallengeStatus.Superseded;
+                throw new EmailOtpActivationException("Challenge could not be activated: a code issued later is already active.");
             }
 
             foreach (var c in _store.Values)

@@ -34,11 +34,14 @@ public interface IEmailOtpStore
     /// Atomically promotes the pending challenge to active, superseding any existing active challenge for the
     /// same (email, purpose). Called only after the code was delivered. If the pending challenge's delivery
     /// deadline has already passed it is expired instead and the current active is <b>not</b> superseded, so a
-    /// delayed older request can never invalidate a newer, still-valid active code. Otherwise the store stamps
-    /// a fresh verification expiry <c>now + <paramref name="lifetime"/></c> and returns it.
-    /// Throws <see cref="EmailOtpConcurrencyException"/> if it cannot be activated (no longer pending, or its
-    /// delivery deadline passed), or <see cref="ArgumentOutOfRangeException"/> if <paramref name="lifetime"/>
-    /// is non-positive.
+    /// delayed older request can never invalidate a newer, still-valid active code. For the same reason, if the
+    /// active challenge for exactly the same (email, purpose) was issued later, it stays active and the pending
+    /// challenge is ended instead. "Issued later" means a strictly later <see cref="EmailOtpPendingChallenge.CreatedAt"/>;
+    /// with the same time, the pending challenge replaces the active one as before.
+    /// Otherwise the store stamps a fresh verification expiry <c>now + <paramref name="lifetime"/></c> and returns it.
+    /// Throws <see cref="EmailOtpActivationException"/> if it cannot be activated (no longer pending, its delivery
+    /// deadline passed, or a code issued later is active), <see cref="EmailOtpConcurrencyException"/> if a conflict
+    /// persists, or <see cref="ArgumentOutOfRangeException"/> if <paramref name="lifetime"/> is non-positive.
     /// </summary>
     Task<EmailOtpActivationResult> ActivateAsync(
         Guid challengeId, TimeSpan lifetime, CancellationToken cancellationToken = default);
