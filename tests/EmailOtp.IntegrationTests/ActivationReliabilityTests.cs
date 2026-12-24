@@ -3,7 +3,7 @@ using EmailOtp.IntegrationTests.Databases;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
-#if PUBLISHED_PACKAGE
+#if PACKAGE_BASELINE
 using ActivationRefused = EmailOtp.EmailOtpConcurrencyException; // 0.2.2 and earlier throw the base type
 #else
 using ActivationRefused = EmailOtp.EmailOtpActivationException;
