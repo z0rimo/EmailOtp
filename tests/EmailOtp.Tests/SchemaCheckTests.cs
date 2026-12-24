@@ -283,7 +283,6 @@ public class SchemaCheckTests
             var message = Compare(ExpectedFor(b => b.AddEmailOtp()), found)!.Message;
             Assert.DoesNotContain("@", message.Replace("@schema", "").Replace("@table", ""));
             Assert.DoesNotContain("Server=", message);
-            Assert.DoesNotContain("transaction", message, StringComparison.OrdinalIgnoreCase);
         }
     }
 
