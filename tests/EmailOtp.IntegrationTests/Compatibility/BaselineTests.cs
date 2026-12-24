@@ -17,7 +17,7 @@ namespace EmailOtp.IntegrationTests.Compatibility;
 ///   <item>commands-*: may change with the store. Re-record from the current source and review the diff.</item>
 /// </list>
 /// To record, run these tests with EMAILOTP_RECORD_BASELINE=1; the original files came from a build with
-/// -p:TestPublishedVersion=0.2.0.
+/// -p:TestPublishedVersion=0.2.0. To record from a 0.2.x package now, also pass -p:TestPackageBaseline=true.
 /// </summary>
 internal static class Baseline
 {
