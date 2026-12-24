@@ -15,4 +15,11 @@ public sealed class EmailOtpModelOptions
     /// SQLite). Set it for a provider that needs a different syntax. A value set here is always used as given.
     /// </summary>
     public string? ActiveIndexFilter { get; set; }
+
+    /// <summary>
+    /// How the email and purpose columns compare values on SQL Server. Default:
+    /// <see cref="EmailOtpSqlServerComparison.Binary"/>. <see cref="EmailOtpSqlServerComparison.DatabaseCollation"/>
+    /// protects less; see its description. Other providers ignore it.
+    /// </summary>
+    public EmailOtpSqlServerComparison SqlServerComparison { get; set; } = EmailOtpSqlServerComparison.Binary;
 }

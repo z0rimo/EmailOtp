@@ -43,12 +43,27 @@ internal sealed class EmailOtpChallengeConfiguration : IEntityTypeConfiguration<
     internal const string SqlServerBinaryCollation = "Latin1_General_100_BIN2";
 
     /// <summary>
-    /// The collation of Email and Purpose for the provider of <paramref name="modelBuilder"/>, recognized like
-    /// <see cref="DefaultActiveIndexFilterFor"/>: <see cref="SqlServerBinaryCollation"/> on SQL Server, otherwise
-    /// <see langword="null"/>, which keeps the database collation.
+    /// Entity annotation that records <see cref="EmailOtpSqlServerComparison.DatabaseCollation"/> on SQL Server, where
+    /// Email and Purpose then have no collation of their own. The schema check reads it. Its value is a fixed string,
+    /// not the enum number, so a migration snapshot keeps its meaning. The binary mode needs no annotation: the
+    /// columns' collation says it.
     /// </summary>
-    internal static string? DefaultTextCollationFor(ModelBuilder modelBuilder)
-        => IsSqlServer(modelBuilder) ? SqlServerBinaryCollation : null;
+    internal const string SqlServerComparisonAnnotation = "EmailOtp:SqlServerComparison";
+
+    internal const string DatabaseCollationAnnotationValue = "DatabaseCollation";
+
+    /// <summary>
+    /// The collation of Email and Purpose for the provider of <paramref name="modelBuilder"/>, recognized like
+    /// <see cref="DefaultActiveIndexFilterFor"/>: on SQL Server <see cref="SqlServerBinaryCollation"/> unless
+    /// <paramref name="comparison"/> keeps the database collation; otherwise <see langword="null"/>, which keeps the
+    /// database collation.
+    /// </summary>
+    internal static string? TextCollationFor(ModelBuilder modelBuilder, EmailOtpSqlServerComparison comparison)
+        => IsSqlServer(modelBuilder) && comparison == EmailOtpSqlServerComparison.Binary ? SqlServerBinaryCollation : null;
+
+    /// <summary>Whether to record <see cref="EmailOtpSqlServerComparison.DatabaseCollation"/> in the model.</summary>
+    internal static bool RecordsDatabaseCollation(ModelBuilder modelBuilder, EmailOtpSqlServerComparison comparison)
+        => IsSqlServer(modelBuilder) && comparison == EmailOtpSqlServerComparison.DatabaseCollation;
 
     private static bool IsPostgreSql(ModelBuilder modelBuilder) => HasAnnotationFrom(modelBuilder, "Npgsql:");
 
@@ -60,19 +75,24 @@ internal sealed class EmailOtpChallengeConfiguration : IEntityTypeConfiguration<
     private readonly string _tableName;
     private readonly string _activeIndexFilter;
     private readonly string? _textCollation;
+    private readonly bool _recordDatabaseCollation;
 
     public EmailOtpChallengeConfiguration(
-        string? tableName = null, string? activeIndexFilter = null, string? textCollation = null)
+        string? tableName = null, string? activeIndexFilter = null, string? textCollation = null,
+        bool recordDatabaseCollation = false)
     {
         _tableName = tableName ?? DefaultTableName;
         _activeIndexFilter = activeIndexFilter ?? DefaultActiveIndexFilter;
         _textCollation = textCollation;
+        _recordDatabaseCollation = recordDatabaseCollation;
     }
 
     public void Configure(EntityTypeBuilder<EmailOtpChallenge> builder)
     {
         builder.ToTable(_tableName);
         builder.HasKey(x => x.Id);
+        if (_recordDatabaseCollation)
+            builder.HasAnnotation(SqlServerComparisonAnnotation, DatabaseCollationAnnotationValue);
 
         var email = builder.Property(x => x.Email).IsRequired().HasMaxLength(EmailOtpSchema.EmailColumnLength);
         var purpose = builder.Property(x => x.Purpose).IsRequired().HasMaxLength(EmailOtpSchema.PurposeColumnLength);
