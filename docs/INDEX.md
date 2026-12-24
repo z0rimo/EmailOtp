@@ -2,7 +2,7 @@
 
 EmailOtp issues, stores and verifies one-time codes sent by email, for ASP.NET Core and EF Core. New here? Read [Why](design.md#why-not-aspnet-core-identity-or-your-own-code) to see whether it fits, then follow the [Quickstart](../README.md#quickstart-aspnet-core--ef-core).
 
-The [README](../README.ko.md) and the guides ([design](ko/design.md), [usage](ko/usage.md), [providers](ko/providers.md), [extending](ko/extending.md), [upgrading](ko/upgrading.md)) are also available in Korean.
+The [README](../README.ko.md) and the guides ([design](ko/design.md), [usage](ko/usage.md), [providers](ko/providers.md), [extending](ko/extending.md), [upgrading](ko/upgrading.md), [troubleshooting](ko/troubleshooting.md)) are also available in Korean.
 
 ## Use the library
 
@@ -47,6 +47,7 @@ Other databases and versions are not tested. [Retrying execution strategies](pro
 
 ## Troubleshooting
 
+- [Troubleshooting](troubleshooting.md): install and build errors, a missing secret or table, cleanup on .NET 8 with EF Core 9, and signing the user in
 - [Exceptions to handle](usage.md#exceptions-to-handle): what `RequestAsync` and `VerifyAsync` throw, and when
 - [Providers & storage notes](providers.md): retrying strategies, column types, read replicas, `SaveChanges` overrides, and index support
 

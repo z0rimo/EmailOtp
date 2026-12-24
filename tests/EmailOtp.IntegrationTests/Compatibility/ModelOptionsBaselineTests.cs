@@ -6,7 +6,7 @@ namespace EmailOtp.IntegrationTests.Compatibility;
 /// <summary>
 /// The options overload, and the filter chosen for PostgreSQL when none is passed, give the recorded schema: 0.2.x,
 /// and on SQL Server 0.3.0.
-/// Uses API added after 0.2.2, so a build against a published package leaves this file out.
+/// Uses API added after 0.2.2, so a build against a 0.2.2 or earlier package (TestPackageBaseline) leaves this file out.
 /// </summary>
 public class ModelOptionsBaselineTests
 {

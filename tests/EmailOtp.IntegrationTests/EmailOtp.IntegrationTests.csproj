@@ -12,7 +12,8 @@
   </ItemGroup>
 
   <!-- Public API only: these tests use the library the way an application does.
-       -p:TestPublishedVersion=0.2.0 runs the same tests against a package from nuget.org. -->
+       -p:TestPublishedVersion=<version> runs the same tests against that package, and expects the behavior of this
+       commit. For a package from 0.2.2 or earlier, also pass -p:TestPackageBaseline=true. -->
   <ItemGroup Condition="'$(TestPublishedVersion)' != ''">
     <PackageReference Include="Zolab.EmailOtp" Version="[$(TestPublishedVersion)]" />
     <PackageReference Include="Zolab.EmailOtp.EntityFramework" Version="[$(TestPublishedVersion)]" />
@@ -20,23 +21,16 @@
   <ItemGroup>
     <None Update="Compatibility/Baseline-*/*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <!-- Tests of API added after 0.2.2; left out when the tests run against a published package. -->
-  <ItemGroup Condition="'$(TestPublishedVersion)' != ''">
+  <!-- TestPackageBaseline=true: the package is 0.2.2 or earlier. Tests of API added after 0.2.2 are left out, and
+       tests of behavior changed after it expect what 0.2.2 does: on SQL Server, the 0.2 schema, so the tests of the
+       migration to the 0.3 schema are left out too. A package of this commit needs neither. -->
+  <ItemGroup Condition="'$(TestPublishedVersion)' != '' And '$(TestPackageBaseline)' == 'true'">
     <Compile Remove="Compatibility/ModelOptionsBaselineTests.cs" />
-  </ItemGroup>
-  <!-- Tests of behavior added after 0.2.2 check what a published package does instead. -->
-  <PropertyGroup Condition="'$(TestPublishedVersion)' != ''">
-    <DefineConstants>$(DefineConstants);PUBLISHED_PACKAGE</DefineConstants>
-  </PropertyGroup>
-  <!-- A package before 0.3.0 has the 0.2 schema on SQL Server: the schema tests expect it, and the tests of the
-       migration to the 0.3 schema are left out. -->
-  <PropertyGroup Condition="'$(TestPublishedVersion)' != '' And $([System.Text.RegularExpressions.Regex]::IsMatch('$(TestPublishedVersion)', '^0\.[0-2]\.'))">
-    <DefineConstants>$(DefineConstants);PACKAGE_BEFORE_0_3</DefineConstants>
-    <PackageBefore03>true</PackageBefore03>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(PackageBefore03)' == 'true'">
     <Compile Remove="Compatibility/SqlServerCollationMigrationTests.cs" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(TestPublishedVersion)' != '' And '$(TestPackageBaseline)' == 'true'">
+    <DefineConstants>$(DefineConstants);PACKAGE_BASELINE</DefineConstants>
+  </PropertyGroup>
   <ItemGroup Condition="'$(TestPublishedVersion)' == ''">
     <ProjectReference Include="..\..\src\EmailOtp.EntityFramework\EmailOtp.EntityFramework.csproj" />
   </ItemGroup>

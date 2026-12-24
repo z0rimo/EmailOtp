@@ -12,7 +12,8 @@ namespace EmailOtp.IntegrationTests.Compatibility;
 /// <summary>
 /// The SQL Server migration from the 0.2 schema to the 0.3 schema, where Email and Purpose use a binary collation.
 /// The SQL is the one EF Core generates for an application's migration, as <c>dotnet ef migrations add</c> would.
-/// Built from the model alone; no server is needed. A build against a package before 0.3.0 leaves this file out.
+/// Built from the model alone; no server is needed. A build against a 0.2.2 or earlier package (TestPackageBaseline)
+/// leaves this file out.
 /// </summary>
 public class SqlServerCollationMigrationTests
 {

@@ -71,7 +71,7 @@ public class SqlServerSlotSecurityTests
         Assert.True((await db.VerifyAsync("victim@straße.com", second)).Succeeded);
     }
 
-#if !PACKAGE_BEFORE_0_3
+#if !PACKAGE_BASELINE
     [Theory, MemberData(nameof(DatabaseEqualAddresses))]
     public async Task A_database_equal_address_has_its_own_slot(string collation, string sentTo)
     {
