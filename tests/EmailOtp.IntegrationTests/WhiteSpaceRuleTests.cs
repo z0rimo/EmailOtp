@@ -55,8 +55,8 @@ public abstract class WhiteSpaceRuleTests : IAsyncLifetime
 
     private Task<string?> RowAsync()
         => _database.ScalarAsync(
-            $"SELECT {Q("Email")} || '|' || CAST({Q("Status")} AS varchar(10)) || '|' || CAST({Q("AttemptCount")} AS varchar(10)) " +
-            $"FROM {Q("EmailOtpChallenges")}".Replace("||", ConcatOperator));
+            ($"SELECT {Q("Email")} || '|' || CAST({Q("Status")} AS varchar(10)) || '|' || CAST({Q("AttemptCount")} AS varchar(10)) " +
+             $"FROM {Q("EmailOtpChallenges")}").Replace("||", ConcatOperator));
 
     protected virtual string ConcatOperator => "||";
 
