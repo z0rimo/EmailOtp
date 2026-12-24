@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using EmailOtp;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -52,7 +53,9 @@ internal static class SqlServerSchemaCheck
         if (!string.Equals(db.Database.ProviderName, ProviderName, StringComparison.Ordinal))
             return;
 
-        var expected = Expected.From(db.Model);
+        // The runtime model drops collations and index filters; the design-time model has them, built from
+        // OnModelCreating even when the application uses a compiled model.
+        var expected = Expected.From(db.GetService<IDesignTimeModel>().Model);
         Found found;
         try
         {

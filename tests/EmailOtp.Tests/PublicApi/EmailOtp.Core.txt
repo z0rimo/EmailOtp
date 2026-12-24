@@ -61,6 +61,15 @@ static class EmailOtp.EmailOtpSchema
   public const System.Int32 CodeHashColumnBytes = 64
   public const System.Int32 EmailColumnLength = 320
   public const System.Int32 PurposeColumnLength = 64
+sealed class EmailOtp.EmailOtpSchemaException : System.InvalidOperationException, System.Runtime.Serialization.ISerializable
+  public .ctor(EmailOtp.EmailOtpSchemaProblem problem, System.String message, System.Exception innerException = null)
+  public EmailOtp.EmailOtpSchemaProblem Problem { get; }
+  public System.Boolean IsTransient { get; }
+enum EmailOtp.EmailOtpSchemaProblem : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  public const EmailOtp.EmailOtpSchemaProblem MigrationMissing = 0
+  public const EmailOtp.EmailOtpSchemaProblem PermissionDenied = 1
+  public const EmailOtp.EmailOtpSchemaProblem TransientError = 3
+  public const EmailOtp.EmailOtpSchemaProblem UnsupportedConfiguration = 2
 enum EmailOtp.EmailOtpStoreInvalidationReason : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
   public const EmailOtp.EmailOtpStoreInvalidationReason DeliveryFailed = 2
   public const EmailOtp.EmailOtpStoreInvalidationReason Expired = 1
