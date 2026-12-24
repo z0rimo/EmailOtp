@@ -171,6 +171,7 @@ EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
 - [예외와 트랜잭션](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/usage.md)
 - [Provider 및 저장소 참고](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/providers.md): 시험한 DB, 재시도, 인덱스, 열 형식
 - [확장하기](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/extending.md): store, sender, hasher, 코드 생성기, 정규화 교체
+- [문제 해결](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/troubleshooting.md): 자주 만나는 오류와 해결 방법
 - [전체 목차(영어)](https://github.com/z0rimo/EmailOtp/blob/main/docs/INDEX.md)
 
 ## 업그레이드
