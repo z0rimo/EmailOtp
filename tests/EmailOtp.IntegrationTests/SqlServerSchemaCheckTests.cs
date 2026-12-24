@@ -172,7 +172,7 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
             await ChangeAsync(database, state);
         var otherRow = await RowAsync(database, DatabaseEqual);
 
-        await using var login = state == "no permission" ? await Login.CreateAsync(database, Login.DenyViewDefinition) : null;
+        await using var login = state == "no permission" ? await Login.CreateAsync(database, Login.DenyViewDefinition, output) : null;
         var connection = login?.ConnectionString ?? database.ConnectionString;
         await using var app = mode == "binary"
             ? (IApp)new App<BinaryContext>(connection)
@@ -310,7 +310,7 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
         await using var database = await SqlServerDatabase.CreateAsync();
         if (change != "migrated")
             await ChangeAsync(database, change);
-        await using var login = await Login.CreateAsync(database, grant);
+        await using var login = await Login.CreateAsync(database, grant, output);
         await using var app = new App<BinaryContext>(login.ConnectionString);
 
         if (problem is null)
@@ -484,12 +484,15 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
         public const string DenyViewDefinition = "table permissions with VIEW DEFINITION denied";
 
         private readonly string _name;
+        private readonly string _database;
+        private readonly ITestOutputHelper _output;
 
-        private Login(string name, string connectionString) => (_name, ConnectionString) = (name, connectionString);
+        private Login(string name, string connectionString, string database, ITestOutputHelper output)
+            => (_name, ConnectionString, _database, _output) = (name, connectionString, database, output);
 
         public string ConnectionString { get; }
 
-        public static async Task<Login> CreateAsync(SqlServerDatabase database, string grant)
+        public static async Task<Login> CreateAsync(SqlServerDatabase database, string grant, ITestOutputHelper output)
         {
             var name = $"emailotp_it_{Guid.NewGuid():N}";
             var password = "Aa1!" + Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
@@ -515,22 +518,62 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
             {
                 UserID = name, Password = password, IntegratedSecurity = false,
             }.ConnectionString;
-            return new Login(name, connectionString);
+            return new Login(name, connectionString, database.ConnectionString, output);
         }
 
+        /// <summary>
+        /// Ends the login's sessions, waits until SQL Server no longer lists them, then drops the user and the login.
+        /// EF Core may have pooled connections under another form of the connection string, so all pools are cleared
+        /// first, and the drop is retried while SQL Server still reports the login as logged in (error 15434). A
+        /// failure here is written to the test output instead of thrown, so it cannot hide the test's own result; the
+        /// server is disposable.
+        /// </summary>
         public async ValueTask DisposeAsync()
         {
-            await using (var connection = new SqlConnection(ConnectionString))
-                SqlConnection.ClearPool(connection);
-            var admin = Environment.GetEnvironmentVariable(SqlServerDatabase.ServerVariable)!;
-            await using var server = new SqlConnection(admin);
-            await server.OpenAsync();
-            await using var command = new SqlCommand(
-                $"IF SUSER_ID(N'{_name}') IS NOT NULL BEGIN " +
-                $"DECLARE @s int; DECLARE c CURSOR LOCAL FOR SELECT session_id FROM sys.dm_exec_sessions WHERE login_name = N'{_name}'; " +
-                "OPEN c; FETCH NEXT FROM c INTO @s; WHILE @@FETCH_STATUS = 0 BEGIN EXEC (N'KILL ' + @s); FETCH NEXT FROM c INTO @s; END; " +
-                $"DROP LOGIN [{_name}]; END", server);
-            await command.ExecuteNonQueryAsync();
+            try
+            {
+                SqlConnection.ClearAllPools();
+                var admin = Environment.GetEnvironmentVariable(SqlServerDatabase.ServerVariable)!;
+                await using var server = new SqlConnection(admin);
+                await server.OpenAsync();
+                var deadline = DateTime.UtcNow.AddSeconds(30);
+                for (var attempt = 1; ; attempt++)
+                {
+                    var sessions = await ScalarAsync(server,
+                        $"DECLARE @s int; DECLARE c CURSOR LOCAL FOR SELECT session_id FROM sys.dm_exec_sessions WHERE login_name = N'{_name}'; " +
+                        "OPEN c; FETCH NEXT FROM c INTO @s; WHILE @@FETCH_STATUS = 0 BEGIN EXEC (N'KILL ' + @s); FETCH NEXT FROM c INTO @s; END; " +
+                        $"SELECT COUNT(*) FROM sys.dm_exec_sessions WHERE login_name = N'{_name}'");
+                    if (sessions == 0)
+                    {
+                        try
+                        {
+                            await using (var database = new SqlConnection(_database))
+                            {
+                                await database.OpenAsync();
+                                await ScalarAsync(database, $"IF USER_ID(N'{_name}') IS NOT NULL DROP USER [{_name}]; SELECT 0");
+                            }
+                            await ScalarAsync(server, $"IF SUSER_ID(N'{_name}') IS NOT NULL DROP LOGIN [{_name}]; SELECT 0");
+                            return;
+                        }
+                        catch (SqlException ex) when (ex.Number == 15434 && DateTime.UtcNow < deadline)
+                        {
+                        }
+                    }
+                    if (DateTime.UtcNow >= deadline)
+                        throw new TimeoutException($"{sessions} session(s) of the test login remained after {attempt} attempts.");
+                    await Task.Delay(100);
+                }
+            }
+            catch (Exception ex)
+            {
+                _output.WriteLine($"Cleanup of the test login failed: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        private static async Task<int> ScalarAsync(SqlConnection connection, string sql)
+        {
+            await using var command = new SqlCommand(sql, connection) { CommandTimeout = 30 };
+            return Convert.ToInt32(await command.ExecuteScalarAsync());
         }
     }
 }
