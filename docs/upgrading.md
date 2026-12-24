@@ -2,6 +2,21 @@
 
 [Documentation index](INDEX.md) | [한국어](ko/upgrading.md)
 
+## From 0.2.2
+
+**On SQL Server, a migration is required.** Version 0.3.0 maps `Email` and `Purpose` to the binary collation
+`Latin1_General_100_BIN2`, so the database compares them exactly, as EmailOtp does. Other databases need no migration
+for this change.
+
+- Add a migration with the EF Core tools, for example `dotnet ef migrations add EmailOtpBinaryCollation`, and apply it
+  when you deploy 0.3.0. Use the migration the tools generate: it drops the index `IX_EmailOtpChallenges_Email_Purpose`,
+  changes the column, and creates the index again, once for each column. A migration written by hand can leave out
+  the index and fail.
+- The generated migration removes a default value that you added to `Email` or `Purpose` in the database yourself.
+  EmailOtp does not set one.
+- The index is created twice. On a large table, delete expired codes first with `PurgeExpiredAsync`.
+- Rolling back the migration can fail if, by then, two active codes differ only in case. The data is kept.
+
 ## From 0.2.1
 
 Version 0.2.2 fixes bugs; the [changelog](https://github.com/z0rimo/EmailOtp/blob/main/CHANGELOG.md) lists them. No

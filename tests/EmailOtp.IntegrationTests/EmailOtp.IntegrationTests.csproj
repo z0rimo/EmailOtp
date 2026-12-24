@@ -28,6 +28,15 @@
   <PropertyGroup Condition="'$(TestPublishedVersion)' != ''">
     <DefineConstants>$(DefineConstants);PUBLISHED_PACKAGE</DefineConstants>
   </PropertyGroup>
+  <!-- A package before 0.3.0 has the 0.2 schema on SQL Server: the schema tests expect it, and the tests of the
+       migration to the 0.3 schema are left out. -->
+  <PropertyGroup Condition="'$(TestPublishedVersion)' != '' And $([System.Text.RegularExpressions.Regex]::IsMatch('$(TestPublishedVersion)', '^0\.[0-2]\.'))">
+    <DefineConstants>$(DefineConstants);PACKAGE_BEFORE_0_3</DefineConstants>
+    <PackageBefore03>true</PackageBefore03>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PackageBefore03)' == 'true'">
+    <Compile Remove="Compatibility/SqlServerCollationMigrationTests.cs" />
+  </ItemGroup>
   <ItemGroup Condition="'$(TestPublishedVersion)' == ''">
     <ProjectReference Include="..\..\src\EmailOtp.EntityFramework\EmailOtp.EntityFramework.csproj" />
   </ItemGroup>

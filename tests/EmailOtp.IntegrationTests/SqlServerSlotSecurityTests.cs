@@ -13,6 +13,9 @@ namespace EmailOtp.IntegrationTests;
 /// Requires <c>EMAILOTP_TEST_SQLSERVER</c>: a connection string (without a database) for a disposable server whose
 /// login may create databases. Without it these tests fail rather than skip, so a run that never reached
 /// SQL Server cannot look green.
+/// From 0.3.0 the email and purpose columns use a binary collation. Tests that end in
+/// <c>_with_the_database_collation</c> set them back to the database collation first, as in a database that has not
+/// been migrated, because the store must also keep slots apart there.
 /// </summary>
 [Trait("Database", "SqlServer")]
 public class SqlServerSlotSecurityTests
@@ -34,9 +37,10 @@ public class SqlServerSlotSecurityTests
     }
 
     [Theory, MemberData(nameof(DatabaseEqualAddresses))]
-    public async Task Code_sent_to_a_database_equal_address_does_not_verify_another_address(string collation, string sentTo)
+    public async Task Code_sent_to_a_database_equal_address_does_not_verify_another_address_with_the_database_collation(
+        string collation, string sentTo)
     {
-        await using var db = await TestDatabase.CreateAsync(collation);
+        await using var db = await TestDatabase.CreateAsync(collation, databaseCollationColumns: true);
         await db.RequestAsync(sentTo);
         Assert.Equal(1, await db.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges WHERE Email = @p", Victim)); // precondition
 
@@ -52,9 +56,10 @@ public class SqlServerSlotSecurityTests
     [Theory]
     [InlineData("SQL_Latin1_General_CP1_CI_AS")]
     [InlineData("Korean_Wansung_CI_AS")]
-    public async Task Issuing_to_a_database_equal_address_keeps_one_active_and_separate_codes(string collation)
+    public async Task Issuing_to_a_database_equal_address_keeps_one_active_and_separate_codes_with_the_database_collation(
+        string collation)
     {
-        await using var db = await TestDatabase.CreateAsync(collation);
+        await using var db = await TestDatabase.CreateAsync(collation, databaseCollationColumns: true);
         await db.RequestAsync(Victim);
         var first = db.LastCode;
         await db.RequestAsync("victim@straße.com");
@@ -65,6 +70,24 @@ public class SqlServerSlotSecurityTests
         Assert.False((await db.VerifyAsync(Victim, second)).Succeeded);
         Assert.True((await db.VerifyAsync("victim@straße.com", second)).Succeeded);
     }
+
+#if !PACKAGE_BEFORE_0_3
+    [Theory, MemberData(nameof(DatabaseEqualAddresses))]
+    public async Task A_database_equal_address_has_its_own_slot(string collation, string sentTo)
+    {
+        await using var db = await TestDatabase.CreateAsync(collation);
+        await db.RequestAsync(Victim);
+        var victimCode = db.LastCode;
+        await db.RequestAsync(sentTo);
+        var otherCode = db.LastCode;
+
+        Assert.Equal(2, await db.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges WHERE Status = 0"));
+        Assert.Equal(1, await db.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges WHERE Email = @p", Victim));
+        Assert.Equal(EmailOtpFailureReason.NotFound, (await db.VerifyAsync(Victim, otherCode)).FailureReason);
+        Assert.True((await db.VerifyAsync(Victim, victimCode)).Succeeded);
+        Assert.True((await db.VerifyAsync(sentTo, otherCode)).Succeeded);
+    }
+#endif
 
     [Theory]
     [InlineData("SQL_Latin1_General_CP1_CI_AS", "ｕser@x.com")]
@@ -232,7 +255,7 @@ public class SqlServerSlotSecurityTests
         public static async Task<TestDatabase> CreateAsync(
             string collation = "SQL_Latin1_General_CP1_CI_AS", bool rcsi = false,
             QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll, bool autoDetect = true,
-            VersionSource? versionSource = null)
+            VersionSource? versionSource = null, bool databaseCollationColumns = false)
         {
             var server = Environment.GetEnvironmentVariable("EMAILOTP_TEST_SQLSERVER")
                 ?? throw new InvalidOperationException("EMAILOTP_TEST_SQLSERVER is not set; see the class remarks.");
@@ -242,6 +265,12 @@ public class SqlServerSlotSecurityTests
             var db = new TestDatabase(server, name, tracking, autoDetect, versionSource);
             await using var scope = db._services.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<DbContext>().Database.EnsureCreatedAsync();
+            if (databaseCollationColumns)
+                await db.ExecuteAsync(
+                    "DROP INDEX IX_EmailOtpChallenges_Email_Purpose ON EmailOtpChallenges; " +
+                    "ALTER TABLE EmailOtpChallenges ALTER COLUMN Email nvarchar(320) COLLATE DATABASE_DEFAULT NOT NULL; " +
+                    "ALTER TABLE EmailOtpChallenges ALTER COLUMN Purpose nvarchar(64) COLLATE DATABASE_DEFAULT NOT NULL; " +
+                    "CREATE UNIQUE INDEX IX_EmailOtpChallenges_Email_Purpose ON EmailOtpChallenges (Email, Purpose) WHERE Status = 0");
             return db;
         }
 

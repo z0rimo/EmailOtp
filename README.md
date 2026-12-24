@@ -175,6 +175,7 @@ independent codes per purpose — `"login"`, `"email-change"`, `"password-reset"
 
 ## Upgrading
 
+- **From 0.2.2:** on SQL Server, 0.3.0 needs a migration: `Email` and `Purpose` use a binary collation.
 - **From 0.2.1:** 0.2.2 fixes bugs. No migration is needed and the API is unchanged.
 - **From 0.2.0 or earlier:** 0.2.1 fixed security problems. **Update every instance and don't roll back**; no
   migration is needed.

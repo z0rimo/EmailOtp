@@ -36,9 +36,13 @@
   modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0"); // 0.2.2 and earlier on PostgreSQL
   modelBuilder.AddEmailOtp(o => o.ActiveIndexFilter = "..."); // from 0.3.0, the same with options
   ```
-  The index uses the database collation. If the collation treats two different addresses as equal, they share one
-  slot: requesting a code for one replaces the active code of the other, although neither code verifies for the
-  other address. Don't key rate limits on the exact email string alone; also use the client IP or another signal.
+  On SQL Server, from 0.3.0 `Email` and `Purpose` use the binary collation `Latin1_General_100_BIN2`, so the index
+  compares them exactly; a database created with an earlier version needs a migration (see
+  [Upgrading](upgrading.md#from-022)). Azure SQL Database is recognized the same way, but it is not tested.
+  On other databases the index uses the database collation. If the collation treats two different addresses as
+  equal, they share one slot: requesting a code for one replaces the active code of the other, although neither code
+  verifies for the other address. Don't key rate limits on the exact email string alone; also use the client IP or
+  another signal.
 - **Column types:** the database must return the email and purpose exactly as they were saved. The default mapping
   does. If you changed it so that a value comes back different, `RequestAsync` throws `ArgumentException` before the
   mail is sent. Examples are a non-Unicode column (`varchar` on SQL Server) that cannot hold every character of the

@@ -74,6 +74,41 @@ public class ModelOptionsTests
         Assert.Equal("[Status] = 0", entity.GetIndexes().Single(i => i.IsUnique).GetFilter());
     }
 
+    [Theory]
+    [InlineData("positional")]
+    [InlineData("options")]
+    public void On_SQL_Server_email_and_purpose_use_the_binary_collation(string overload)
+    {
+        var entity = Entity("sqlserver", b => _ = overload == "positional" ? b.AddEmailOtp() : b.AddEmailOtp(_ => { }));
+
+        Assert.Equal("Latin1_General_100_BIN2", entity.FindProperty("Email")!.GetCollation());
+        Assert.Equal("Latin1_General_100_BIN2", entity.FindProperty("Purpose")!.GetCollation());
+        Assert.All(entity.GetProperties().Where(p => p.Name is not ("Email" or "Purpose")), p => Assert.Null(p.GetCollation()));
+    }
+
+    [Fact]
+    public void Other_providers_keep_the_database_collation()
+    {
+        var withProvider = Entity("sqlite", b => b.AddEmailOtp());
+        var builder = new ModelBuilder();
+        builder.AddEmailOtp();
+
+        foreach (var entity in new[] { withProvider, (IEntityType)builder.Model.GetEntityTypes().Single() })
+            Assert.All(entity.GetProperties(), p => Assert.Null(p.GetCollation()));
+    }
+
+#if NET9_0_OR_GREATER
+    // UseAzureSql adds the same model annotations as UseSqlServer. Not tested against Azure SQL Database.
+    [Fact]
+    public void Azure_SQL_gets_the_SQL_Server_collation_from_its_annotations_untested_on_a_server()
+    {
+        var entity = Entity("azuresql", b => b.AddEmailOtp());
+
+        Assert.Equal("Latin1_General_100_BIN2", entity.FindProperty("Email")!.GetCollation());
+        Assert.Equal("Latin1_General_100_BIN2", entity.FindProperty("Purpose")!.GetCollation());
+    }
+#endif
+
     [Fact]
     public void A_null_model_builder_is_rejected()
     {
@@ -85,7 +120,14 @@ public class ModelOptionsTests
     private static IEntityType Entity(string provider, Action<ModelBuilder> map)
     {
         var builder = new DbContextOptionsBuilder<MappingContext>();
-        _ = provider == "sqlite" ? builder.UseSqlite("Data Source=unused") : builder.UseSqlServer("Server=unused");
+        _ = provider switch
+        {
+            "sqlite" => builder.UseSqlite("Data Source=unused"),
+#if NET9_0_OR_GREATER
+            "azuresql" => builder.UseAzureSql("Server=unused"),
+#endif
+            _ => builder.UseSqlServer("Server=unused"),
+        };
         builder.ReplaceService<IModelCacheKeyFactory, NoModelCache>();
         using var context = new MappingContext(builder.Options, map);
         return context.GetService<IDesignTimeModel>().Model.GetEntityTypes().Single();

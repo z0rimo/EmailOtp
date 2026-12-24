@@ -12,6 +12,8 @@ public static class ModelBuilderExtensions
     /// protected override void OnModelCreating(ModelBuilder b) => b.AddEmailOtp();
     /// </code>
     /// A <see langword="null"/> argument uses the default; see <see cref="EmailOtpModelOptions"/>.
+    /// On SQL Server, the email and purpose columns use the binary collation <c>Latin1_General_100_BIN2</c>, so the
+    /// database compares them exactly. A database created with an earlier version needs a migration.
     /// </summary>
     public static ModelBuilder AddEmailOtp(
         this ModelBuilder modelBuilder, string? tableName = null, string? activeIndexFilter = null)
@@ -24,6 +26,7 @@ public static class ModelBuilderExtensions
     /// <summary>
     /// Adds the EmailOtp challenge entity mapping to a consumer DbContext, configured with
     /// <see cref="EmailOtpModelOptions"/>. A <see langword="null"/> <paramref name="configure"/> uses the defaults.
+    /// On SQL Server, the email and purpose columns use the binary collation <c>Latin1_General_100_BIN2</c>.
     /// <code>
     /// protected override void OnModelCreating(ModelBuilder b) => b.AddEmailOtp(o => o.TableName = "OtpCodes");
     /// </code>
@@ -35,7 +38,8 @@ public static class ModelBuilderExtensions
         configure?.Invoke(options);
         modelBuilder.ApplyConfiguration(new EmailOtpChallengeConfiguration(
             options.TableName,
-            options.ActiveIndexFilter ?? EmailOtpChallengeConfiguration.DefaultActiveIndexFilterFor(modelBuilder)));
+            options.ActiveIndexFilter ?? EmailOtpChallengeConfiguration.DefaultActiveIndexFilterFor(modelBuilder),
+            EmailOtpChallengeConfiguration.DefaultTextCollationFor(modelBuilder)));
         return modelBuilder;
     }
 }
