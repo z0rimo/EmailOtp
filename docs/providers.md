@@ -127,4 +127,5 @@ Choose with `EmailOtpModelOptions.SqlServerComparison`. Other providers ignore i
 `IX_EmailOtpChallenges_Email_Purpose` is dropped), the columns keep the old collation and
 requests stop with `UnsupportedConfiguration`. Either change both columns to the new database collation (drop the
 index `IX_EmailOtpChallenges_Email_Purpose`, change each column with `COLLATE DATABASE_DEFAULT`, and create the index
-again with the same filter), or move to `Binary` with a migration.
+again with the same filter), or move to `Binary` with a migration. After the database collation changes, restart
+the application or clear its connection pools: SQL Server cannot reset connections opened before the change.

@@ -118,4 +118,6 @@ Azure SQL Database도 SQL Server처럼 인식하지만 시험하지 않았습니
 **DB 콜레이션이 바뀌면**(SQL Server는 인덱스 `IX_EmailOtpChallenges_Email_Purpose`를 지운 뒤에만 허용함)
 `DatabaseCollation`을 쓰는 동안 열은 예전 콜레이션으로 남고 요청이 `UnsupportedConfiguration`으로
 멈춥니다. 두 열을 새 DB 콜레이션으로 바꾸거나(인덱스 `IX_EmailOtpChallenges_Email_Purpose`를 지우고, 열마다
-`COLLATE DATABASE_DEFAULT`로 바꾸고, 같은 필터로 인덱스를 다시 만듦), 마이그레이션으로 `Binary`로 옮기세요.
+`COLLATE DATABASE_DEFAULT`로 바꾸고, 같은 필터로 인덱스를 다시 만듦), 마이그레이션으로 `Binary`로 옮기세요. DB 콜레이션을
+바꾼 뒤에는 애플리케이션을 다시 시작하거나 연결 풀을 비우세요. SQL Server는 바꾸기 전에 연 연결을 다시 쓸 수 있게 초기화하지
+못합니다.
