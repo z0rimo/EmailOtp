@@ -1,0 +1,21 @@
+name: Docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Install commands must use the real package IDs and no version newer than the repository's,
+      # and relative links and anchors must resolve. Web links are not fetched.
+      - name: Check install commands and links
+        run: python3 .github/scripts/check-docs.py
