@@ -83,7 +83,7 @@ public class SqlServerSlotSecurityTests
 
         Assert.Equal(2, await db.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges WHERE Status = 0"));
         Assert.Equal(1, await db.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges WHERE Email = @p", Victim));
-        Assert.Equal(EmailOtpFailureReason.NotFound, (await db.VerifyAsync(Victim, otherCode)).FailureReason);
+        Assert.Equal(EmailOtpFailureReason.CodeMismatch, (await db.VerifyAsync(Victim, otherCode)).FailureReason);
         Assert.True((await db.VerifyAsync(Victim, victimCode)).Succeeded);
         Assert.True((await db.VerifyAsync(sentTo, otherCode)).Succeeded);
     }
