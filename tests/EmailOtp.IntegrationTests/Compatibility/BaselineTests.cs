@@ -41,7 +41,7 @@ internal static class Baseline
 /// <summary>
 /// Built from the model alone; no server is needed. The mapping is added the way 0.2.x applications add it; on
 /// PostgreSQL the 0.2.x schema was made with an explicit filter. Other ways of adding it are in
-/// <c>ModelOptionsBaselineTests</c>, which a build against a published package leaves out.
+/// <c>ModelOptionsBaselineTests</c>, which a build against a 0.2.2 or earlier package leaves out.
 /// </summary>
 public class SchemaBaselineTests
 {

@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
-#if PUBLISHED_PACKAGE
+#if PACKAGE_BASELINE
 using ActivationRefused = EmailOtp.EmailOtpConcurrencyException; // 0.2.2 and earlier throw the base type
 #else
 using ActivationRefused = EmailOtp.EmailOtpActivationException;
