@@ -83,7 +83,11 @@ public class SqlServerSlotSecurityTests
 
         Assert.Equal(2, await db.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges WHERE Status = 0"));
         Assert.Equal(1, await db.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges WHERE Email = @p", Victim));
+        // The other address's code is a wrong code for the victim: one attempt on the victim's code, which stays
+        // active, and nothing on the other one.
         Assert.Equal(EmailOtpFailureReason.CodeMismatch, (await db.VerifyAsync(Victim, otherCode)).FailureReason);
+        Assert.Equal(1, await db.ScalarAsync("SELECT AttemptCount FROM EmailOtpChallenges WHERE Status = 0 AND Email = @p", Victim));
+        Assert.Equal(0, await db.ScalarAsync("SELECT AttemptCount FROM EmailOtpChallenges WHERE Status = 0 AND Email = @p", sentTo));
         Assert.True((await db.VerifyAsync(Victim, victimCode)).Succeeded);
         Assert.True((await db.VerifyAsync(sentTo, otherCode)).Succeeded);
     }
