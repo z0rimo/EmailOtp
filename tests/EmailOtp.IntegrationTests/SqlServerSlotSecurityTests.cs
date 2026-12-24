@@ -14,8 +14,8 @@ namespace EmailOtp.IntegrationTests;
 /// login may create databases. Without it these tests fail rather than skip, so a run that never reached
 /// SQL Server cannot look green.
 /// From 0.3.0 the email and purpose columns use a binary collation. Tests that end in
-/// <c>_with_the_database_collation</c> set them back to the database collation first, as in a database that has not
-/// been migrated, because the store must also keep slots apart there.
+/// <c>_with_the_database_collation</c> use the database collation instead, with
+/// <c>EmailOtpSqlServerComparison.DatabaseCollation</c>, because the store must also keep slots apart there.
 /// </summary>
 [Trait("Database", "SqlServer")]
 public class SqlServerSlotSecurityTests
@@ -104,11 +104,20 @@ public class SqlServerSlotSecurityTests
             "ALTER TABLE EmailOtpChallenges ALTER COLUMN Email varchar(320) NOT NULL; " +
             "CREATE UNIQUE INDEX IX_EmailOtpChallenges_Email_Purpose ON EmailOtpChallenges (Email, Purpose) WHERE Status = 0");
 
+#if PACKAGE_BASELINE
         await Assert.ThrowsAsync<ArgumentException>(() => db.RequestAsync(sentTo));
 
         Assert.Equal(0, db.MailCount);
         await db.RequestAsync("user@x.com");
         Assert.True((await db.VerifyAsync("user@x.com", db.LastCode)).Succeeded);
+#else
+        // From 0.3.0 the schema check stops every request on such a column, before the read-back would.
+        var ex = await Assert.ThrowsAsync<EmailOtpSchemaException>(() => db.RequestAsync(sentTo));
+        Assert.Equal(EmailOtpSchemaProblem.UnsupportedConfiguration, ex.Problem);
+        await Assert.ThrowsAsync<EmailOtpSchemaException>(() => db.RequestAsync("user@x.com"));
+        Assert.Equal(0, db.MailCount);
+        Assert.Equal(0, await db.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges"));
+#endif
     }
 
     public enum VersionSource { Interceptor, Database }
@@ -182,6 +191,14 @@ public class SqlServerSlotSecurityTests
         protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddEmailOtp();
     }
 
+#if !PACKAGE_BASELINE
+    private sealed class DatabaseCollationDbContext(DbContextOptions<DatabaseCollationDbContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.AddEmailOtp(o => o.SqlServerComparison = EmailOtpSqlServerComparison.DatabaseCollation);
+    }
+#endif
+
     /// <summary>A separate type, because EF caches one model per context type.</summary>
     private sealed class DatabaseVersionDbContext(DbContextOptions<DatabaseVersionDbContext> options) : DbContext(options)
     {
@@ -224,13 +241,19 @@ public class SqlServerSlotSecurityTests
         private readonly CapturingSender _sender = new();
         private readonly ServiceProvider _services;
 
-        private TestDatabase(string server, string name, QueryTrackingBehavior tracking, bool autoDetect, VersionSource? versionSource)
+        private TestDatabase(
+            string server, string name, QueryTrackingBehavior tracking, bool autoDetect, VersionSource? versionSource,
+            bool databaseCollationColumns)
         {
             (_server, _name, _autoDetect) = (server, name, autoDetect);
             var services = new ServiceCollection();
             services.AddSingleton<IEmailOtpSender>(_sender);
             if (versionSource == VersionSource.Database)
                 AddStore<DatabaseVersionDbContext>();
+#if !PACKAGE_BASELINE
+            else if (databaseCollationColumns)
+                AddStore<DatabaseCollationDbContext>();
+#endif
             else
                 AddStore<TestDbContext>();
             _services = services.BuildServiceProvider();
@@ -266,7 +289,7 @@ public class SqlServerSlotSecurityTests
             var name = $"emailotp_{Guid.NewGuid():N}";
             await ExecuteAsync(server, $"CREATE DATABASE [{name}] COLLATE {collation}");
             await ExecuteAsync(server, $"ALTER DATABASE [{name}] SET READ_COMMITTED_SNAPSHOT {(rcsi ? "ON" : "OFF")}");
-            var db = new TestDatabase(server, name, tracking, autoDetect, versionSource);
+            var db = new TestDatabase(server, name, tracking, autoDetect, versionSource, databaseCollationColumns);
             await using var scope = db._services.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<DbContext>().Database.EnsureCreatedAsync();
             if (databaseCollationColumns)

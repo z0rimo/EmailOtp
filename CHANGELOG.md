@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On SQL Server, a check of the table before each code is issued. If the table does not have the structure the mapping expects, for example after a migration was not applied, `RequestAsync` throws `EmailOtpSchemaException` and saves and sends nothing. Its `Problem` says why (`MigrationMissing`, `PermissionDenied`, `UnsupportedConfiguration` or `TransientError`), and `IsTransient` says whether retrying may work. It derives from `InvalidOperationException`, so a broad `catch (InvalidOperationException)` also catches it. See [schema check](docs/providers.md#schema-check-on-sql-server).
+- `EmailOtpModelOptions.SqlServerComparison`. `DatabaseCollation` keeps the database collation of 0.2.x and needs no migration, but protects less than the default `Binary`. See [comparison modes](docs/providers.md#comparison-modes).
 - `EmailOtpActivationException`, for a newly issued code that could not be made the active code. It derives from `EmailOtpConcurrencyException`, so existing handlers still catch it.
 - `ModelBuilder.AddEmailOtp(Action<EmailOtpModelOptions>)` sets the table name and the index filter as options. A `null` action means the defaults, so `AddEmailOtp(null)` keeps its meaning when you recompile.
 
