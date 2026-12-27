@@ -471,6 +471,23 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
         Assert.Equal("0", await database.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges"));
     }
 
+    [Fact]
+    public async Task A_transient_error_without_a_retrying_strategy_is_transient()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        var check = new FailingSchemaCheck(failures: int.MaxValue);
+        await using var app = new App<BinaryContext>(database.ConnectionString, check);
+
+        var ex = await Assert.ThrowsAsync<EmailOtpSchemaException>(() => app.RequestAsync("user@example.com"));
+
+        Assert.Equal(EmailOtpSchemaProblem.TransientError, ex.Problem);
+        Assert.IsType<TimeoutException>(ex.InnerException?.InnerException);
+        Assert.DoesNotContain("simulated", ex.Message);
+        Assert.Equal(1, check.Attempts);
+        Assert.Equal(0, app.MailCount);
+        Assert.Equal("0", await database.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges"));
+    }
+
     private static void Retry(SqlServerDbContextOptionsBuilder sql)
         => sql.EnableRetryOnFailure(maxRetryCount: 2, maxRetryDelay: TimeSpan.FromMilliseconds(50), errorNumbersToAdd: null);
 

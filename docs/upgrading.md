@@ -21,6 +21,11 @@ for this change.
 - The index is created twice. On a large table, delete expired codes first with `PurgeExpiredAsync`.
 - Rolling back the migration can fail if, by then, two active codes differ only in case. The data is kept.
 
+**On PostgreSQL, no migration is needed**, but requests now stop with `EmailOtpSchemaException`
+(`UnsupportedConfiguration`) if `Email` or `Purpose` uses `citext` or a nondeterministic collation, or if the unique
+index is not a plain, valid B-tree index. A table created by EmailOtp passes. See
+[schema check on PostgreSQL](providers.md#schema-check-on-postgresql) for what is checked and how to change such a table.
+
 ## From 0.2.1
 
 Version 0.2.2 fixes bugs; the [changelog](https://github.com/z0rimo/EmailOtp/blob/main/CHANGELOG.md) lists them. No

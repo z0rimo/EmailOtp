@@ -19,6 +19,11 @@
 - 인덱스를 두 번 만듭니다. 표가 크면 먼저 `PurgeExpiredAsync`로 만료된 코드를 지우세요.
 - 그사이 대소문자만 다른 active 코드가 두 개 생겼으면 마이그레이션 되돌리기가 실패할 수 있습니다. 데이터는 보존됩니다.
 
+**PostgreSQL은 마이그레이션이 필요 없습니다.** 다만 `Email`이나 `Purpose`가 `citext`나 비결정 콜레이션을 쓰거나, 고유
+인덱스가 평범하고 유효한 B-tree 인덱스가 아니면, 이제 요청이 `EmailOtpSchemaException`(`UnsupportedConfiguration`)으로
+멈춥니다. EmailOtp가 만든 표는 통과합니다. 무엇을 확인하는지와 그런 표를 고치는 방법은
+[PostgreSQL의 스키마 확인](providers.md#postgresql의-스키마-확인)을 보세요.
+
 ## 0.2.1에서
 
 0.2.2는 버그를 고칩니다. 목록은 [변경 기록(영어)](https://github.com/z0rimo/EmailOtp/blob/main/CHANGELOG.md)에 있습니다.

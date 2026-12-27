@@ -32,7 +32,8 @@ public interface IEmailOtpService
     /// </exception>
     /// <exception cref="EmailOtpSchemaException">
     /// Entity Framework store on SQL Server: the table does not have the structure the mapping expects, for example a
-    /// migration was not applied. Nothing is stored or sent. <see cref="EmailOtpSchemaException.Problem"/> says why;
+    /// migration was not applied. On PostgreSQL: the table could treat two different addresses as the same, for
+    /// example with <c>citext</c> or a nondeterministic collation. Nothing is stored or sent. <see cref="EmailOtpSchemaException.Problem"/> says why;
     /// only <see cref="EmailOtpSchemaProblem.TransientError"/> may work when retried. It derives from
     /// <see cref="InvalidOperationException"/>.
     /// </exception>

@@ -287,20 +287,19 @@ internal static class SqlServerSchemaCheck
         => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
 
     /// <summary>
-    /// A timeout, or a transient server or client error, also after a retrying execution strategy gave up
-    /// (<see cref="RetryLimitExceededException"/> wraps the last error).
+    /// A timeout, or a transient server or client error, also as the execution strategy passes it on
+    /// (<see cref="SchemaCheckErrors.Innermost"/>).
     /// </summary>
     private static bool IsTransient(Exception ex)
     {
-        var last = ex is RetryLimitExceededException { InnerException: { } inner } ? inner : ex;
+        var last = SchemaCheckErrors.Innermost(ex);
         return last is TimeoutException || (Number(last) is { } number && TransientErrors.Contains(number));
     }
 
-    /// <summary>The SQL Server error number of <paramref name="ex"/>, or of the error a retrying strategy gave up on.</summary>
+    /// <summary>The SQL Server error number of <paramref name="ex"/>, or of the error the execution strategy wrapped.</summary>
     private static int? Number(Exception ex)
     {
-        if (ex is RetryLimitExceededException { InnerException: { } inner })
-            ex = inner;
+        ex = SchemaCheckErrors.Innermost(ex);
         return ex.GetType().FullName is "Microsoft.Data.SqlClient.SqlException" or "System.Data.SqlClient.SqlException"
             ? ex.GetType().GetProperty("Number")?.GetValue(ex) as int?
             : null;

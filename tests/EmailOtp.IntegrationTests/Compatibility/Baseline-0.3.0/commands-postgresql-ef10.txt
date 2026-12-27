@@ -1,0 +1,193 @@
+## first request
+SELECT c.relkind::text
+FROM pg_catalog.pg_class c WHERE c.oid = to_regclass(CASE WHEN @schema IS NULL THEN quote_ident(@table) ELSE quote_ident(@schema) || '.' || quote_ident(@table) END);
+WITH RECURSIVE chain(attname, attcollation, atttypmod, typ, depth) AS (
+    SELECT a.attname::text, a.attcollation, a.atttypmod, a.atttypid, 0
+    FROM pg_catalog.pg_attribute a
+    WHERE a.attrelid = to_regclass(CASE WHEN @schema IS NULL THEN quote_ident(@table) ELSE quote_ident(@schema) || '.' || quote_ident(@table) END) AND a.attname IN (@email, @purpose) AND a.attnum > 0 AND NOT a.attisdropped
+    UNION ALL
+    SELECT ch.attname, ch.attcollation, ch.atttypmod, t.typbasetype, ch.depth + 1
+    FROM chain ch JOIN pg_catalog.pg_type t ON t.oid = ch.typ
+    WHERE t.typtype = 'd' AND ch.depth < 16)
+SELECT ch.attname, ch.depth, t.typname::text, n.nspname::text, t.typtype::text, t.typtypmod, ch.atttypmod,
+       ch.attcollation::int8, co.collisdeterministic,
+       t.typcollation::int8, tco.collisdeterministic
+FROM chain ch
+JOIN pg_catalog.pg_type t ON t.oid = ch.typ
+JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+LEFT JOIN pg_catalog.pg_collation co ON co.oid = ch.attcollation
+LEFT JOIN pg_catalog.pg_collation tco ON tco.oid = t.typcollation
+ORDER BY ch.attname, ch.depth;
+SELECT i.indisunique, i.indisvalid, i.indisready, i.indislive, i.indnkeyatts::int4, i.indexprs IS NOT NULL,
+       pg_catalog.pg_get_expr(i.indpred, i.indrelid), am.amname::text,
+       k.ord::int4, a.attname::text, k.coll::int8, kc.collisdeterministic,
+       oc.opcname::text, oc.opcdefault, ocn.nspname::text
+FROM pg_catalog.pg_index i
+JOIN pg_catalog.pg_class ic ON ic.oid = i.indexrelid
+JOIN pg_catalog.pg_am am ON am.oid = ic.relam
+CROSS JOIN LATERAL unnest(i.indkey::int2[], i.indcollation::oid[], i.indclass::oid[])
+    WITH ORDINALITY AS k(attnum, coll, opclass, ord)
+LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum AND k.attnum > 0
+LEFT JOIN pg_catalog.pg_collation kc ON kc.oid = k.coll
+LEFT JOIN pg_catalog.pg_opclass oc ON oc.oid = k.opclass
+LEFT JOIN pg_catalog.pg_namespace ocn ON ocn.oid = oc.opcnamespace
+WHERE i.indrelid = to_regclass(CASE WHEN @schema IS NULL THEN quote_ident(@table) ELSE quote_ident(@schema) || '.' || quote_ident(@table) END) AND ic.relname = @index AND k.ord <= i.indnkeyatts
+ORDER BY k.ord;
+
+INSERT INTO "EmailOtpChallenges" ("Id", "AttemptCount", "CodeHash", "CreatedAt", "Email", "ExpiresAt", "Purpose", "RowVersion", "Status", "UpdatedAt")
+VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9);
+
+SELECT e."Email", e."Purpose"
+FROM "EmailOtpChallenges" AS e
+WHERE e."Id" = @entity_Id
+LIMIT 1
+
+SELECT e."Id", e."AttemptCount", e."CodeHash", e."CreatedAt", e."Email", e."ExpiresAt", e."Purpose", e."RowVersion", e."Status", e."UpdatedAt"
+FROM "EmailOtpChallenges" AS e
+WHERE e."Id" = @challengeId
+LIMIT 1
+
+SELECT e."Id", e."AttemptCount", e."CodeHash", e."CreatedAt", e."Email", e."ExpiresAt", e."Purpose", e."RowVersion", e."Status", e."UpdatedAt"
+FROM "EmailOtpChallenges" AS e
+WHERE e."Email" = @pending_Email AND e."Purpose" = @pending_Purpose AND e."Status" = 0
+
+UPDATE "EmailOtpChallenges" SET "ExpiresAt" = @p0, "RowVersion" = @p1, "Status" = @p2, "UpdatedAt" = @p3
+WHERE "Id" = @p4 AND "RowVersion" = @p5;
+
+## replacing request
+SELECT c.relkind::text
+FROM pg_catalog.pg_class c WHERE c.oid = to_regclass(CASE WHEN @schema IS NULL THEN quote_ident(@table) ELSE quote_ident(@schema) || '.' || quote_ident(@table) END);
+WITH RECURSIVE chain(attname, attcollation, atttypmod, typ, depth) AS (
+    SELECT a.attname::text, a.attcollation, a.atttypmod, a.atttypid, 0
+    FROM pg_catalog.pg_attribute a
+    WHERE a.attrelid = to_regclass(CASE WHEN @schema IS NULL THEN quote_ident(@table) ELSE quote_ident(@schema) || '.' || quote_ident(@table) END) AND a.attname IN (@email, @purpose) AND a.attnum > 0 AND NOT a.attisdropped
+    UNION ALL
+    SELECT ch.attname, ch.attcollation, ch.atttypmod, t.typbasetype, ch.depth + 1
+    FROM chain ch JOIN pg_catalog.pg_type t ON t.oid = ch.typ
+    WHERE t.typtype = 'd' AND ch.depth < 16)
+SELECT ch.attname, ch.depth, t.typname::text, n.nspname::text, t.typtype::text, t.typtypmod, ch.atttypmod,
+       ch.attcollation::int8, co.collisdeterministic,
+       t.typcollation::int8, tco.collisdeterministic
+FROM chain ch
+JOIN pg_catalog.pg_type t ON t.oid = ch.typ
+JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+LEFT JOIN pg_catalog.pg_collation co ON co.oid = ch.attcollation
+LEFT JOIN pg_catalog.pg_collation tco ON tco.oid = t.typcollation
+ORDER BY ch.attname, ch.depth;
+SELECT i.indisunique, i.indisvalid, i.indisready, i.indislive, i.indnkeyatts::int4, i.indexprs IS NOT NULL,
+       pg_catalog.pg_get_expr(i.indpred, i.indrelid), am.amname::text,
+       k.ord::int4, a.attname::text, k.coll::int8, kc.collisdeterministic,
+       oc.opcname::text, oc.opcdefault, ocn.nspname::text
+FROM pg_catalog.pg_index i
+JOIN pg_catalog.pg_class ic ON ic.oid = i.indexrelid
+JOIN pg_catalog.pg_am am ON am.oid = ic.relam
+CROSS JOIN LATERAL unnest(i.indkey::int2[], i.indcollation::oid[], i.indclass::oid[])
+    WITH ORDINALITY AS k(attnum, coll, opclass, ord)
+LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum AND k.attnum > 0
+LEFT JOIN pg_catalog.pg_collation kc ON kc.oid = k.coll
+LEFT JOIN pg_catalog.pg_opclass oc ON oc.oid = k.opclass
+LEFT JOIN pg_catalog.pg_namespace ocn ON ocn.oid = oc.opcnamespace
+WHERE i.indrelid = to_regclass(CASE WHEN @schema IS NULL THEN quote_ident(@table) ELSE quote_ident(@schema) || '.' || quote_ident(@table) END) AND ic.relname = @index AND k.ord <= i.indnkeyatts
+ORDER BY k.ord;
+
+INSERT INTO "EmailOtpChallenges" ("Id", "AttemptCount", "CodeHash", "CreatedAt", "Email", "ExpiresAt", "Purpose", "RowVersion", "Status", "UpdatedAt")
+VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9);
+
+SELECT e."Email", e."Purpose"
+FROM "EmailOtpChallenges" AS e
+WHERE e."Id" = @entity_Id
+LIMIT 1
+
+SELECT e."Id", e."AttemptCount", e."CodeHash", e."CreatedAt", e."Email", e."ExpiresAt", e."Purpose", e."RowVersion", e."Status", e."UpdatedAt"
+FROM "EmailOtpChallenges" AS e
+WHERE e."Id" = @challengeId
+LIMIT 1
+
+SELECT e."Id", e."AttemptCount", e."CodeHash", e."CreatedAt", e."Email", e."ExpiresAt", e."Purpose", e."RowVersion", e."Status", e."UpdatedAt"
+FROM "EmailOtpChallenges" AS e
+WHERE e."Email" = @pending_Email AND e."Purpose" = @pending_Purpose AND e."Status" = 0
+
+UPDATE "EmailOtpChallenges" SET "RowVersion" = @p0, "Status" = @p1, "UpdatedAt" = @p2
+WHERE "Id" = @p3 AND "RowVersion" = @p4;
+
+SELECT e."Id", e."AttemptCount", e."CodeHash", e."CreatedAt", e."Email", e."ExpiresAt", e."Purpose", e."RowVersion", e."Status", e."UpdatedAt"
+FROM "EmailOtpChallenges" AS e
+WHERE e."Id" = @challengeId
+LIMIT 1
+
+UPDATE "EmailOtpChallenges" SET "ExpiresAt" = @p0, "RowVersion" = @p1, "Status" = @p2, "UpdatedAt" = @p3
+WHERE "Id" = @p4 AND "RowVersion" = @p5;
+
+## request with failed delivery
+SELECT c.relkind::text
+FROM pg_catalog.pg_class c WHERE c.oid = to_regclass(CASE WHEN @schema IS NULL THEN quote_ident(@table) ELSE quote_ident(@schema) || '.' || quote_ident(@table) END);
+WITH RECURSIVE chain(attname, attcollation, atttypmod, typ, depth) AS (
+    SELECT a.attname::text, a.attcollation, a.atttypmod, a.atttypid, 0
+    FROM pg_catalog.pg_attribute a
+    WHERE a.attrelid = to_regclass(CASE WHEN @schema IS NULL THEN quote_ident(@table) ELSE quote_ident(@schema) || '.' || quote_ident(@table) END) AND a.attname IN (@email, @purpose) AND a.attnum > 0 AND NOT a.attisdropped
+    UNION ALL
+    SELECT ch.attname, ch.attcollation, ch.atttypmod, t.typbasetype, ch.depth + 1
+    FROM chain ch JOIN pg_catalog.pg_type t ON t.oid = ch.typ
+    WHERE t.typtype = 'd' AND ch.depth < 16)
+SELECT ch.attname, ch.depth, t.typname::text, n.nspname::text, t.typtype::text, t.typtypmod, ch.atttypmod,
+       ch.attcollation::int8, co.collisdeterministic,
+       t.typcollation::int8, tco.collisdeterministic
+FROM chain ch
+JOIN pg_catalog.pg_type t ON t.oid = ch.typ
+JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+LEFT JOIN pg_catalog.pg_collation co ON co.oid = ch.attcollation
+LEFT JOIN pg_catalog.pg_collation tco ON tco.oid = t.typcollation
+ORDER BY ch.attname, ch.depth;
+SELECT i.indisunique, i.indisvalid, i.indisready, i.indislive, i.indnkeyatts::int4, i.indexprs IS NOT NULL,
+       pg_catalog.pg_get_expr(i.indpred, i.indrelid), am.amname::text,
+       k.ord::int4, a.attname::text, k.coll::int8, kc.collisdeterministic,
+       oc.opcname::text, oc.opcdefault, ocn.nspname::text
+FROM pg_catalog.pg_index i
+JOIN pg_catalog.pg_class ic ON ic.oid = i.indexrelid
+JOIN pg_catalog.pg_am am ON am.oid = ic.relam
+CROSS JOIN LATERAL unnest(i.indkey::int2[], i.indcollation::oid[], i.indclass::oid[])
+    WITH ORDINALITY AS k(attnum, coll, opclass, ord)
+LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum AND k.attnum > 0
+LEFT JOIN pg_catalog.pg_collation kc ON kc.oid = k.coll
+LEFT JOIN pg_catalog.pg_opclass oc ON oc.oid = k.opclass
+LEFT JOIN pg_catalog.pg_namespace ocn ON ocn.oid = oc.opcnamespace
+WHERE i.indrelid = to_regclass(CASE WHEN @schema IS NULL THEN quote_ident(@table) ELSE quote_ident(@schema) || '.' || quote_ident(@table) END) AND ic.relname = @index AND k.ord <= i.indnkeyatts
+ORDER BY k.ord;
+
+INSERT INTO "EmailOtpChallenges" ("Id", "AttemptCount", "CodeHash", "CreatedAt", "Email", "ExpiresAt", "Purpose", "RowVersion", "Status", "UpdatedAt")
+VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9);
+
+SELECT e."Email", e."Purpose"
+FROM "EmailOtpChallenges" AS e
+WHERE e."Id" = @entity_Id
+LIMIT 1
+
+SELECT e."Id", e."AttemptCount", e."CodeHash", e."CreatedAt", e."Email", e."ExpiresAt", e."Purpose", e."RowVersion", e."Status", e."UpdatedAt"
+FROM "EmailOtpChallenges" AS e
+WHERE e."Id" = @challengeId
+LIMIT 1
+
+UPDATE "EmailOtpChallenges" SET "RowVersion" = @p0, "Status" = @p1, "UpdatedAt" = @p2
+WHERE "Id" = @p3 AND "RowVersion" = @p4;
+
+## wrong code
+SELECT e."Id", e."AttemptCount", e."CodeHash", e."CreatedAt", e."Email", e."ExpiresAt", e."Purpose", e."RowVersion", e."Status", e."UpdatedAt"
+FROM "EmailOtpChallenges" AS e
+WHERE e."Email" = @email AND e."Purpose" = @purpose AND e."Status" = 0
+LIMIT 1
+
+UPDATE "EmailOtpChallenges" SET "AttemptCount" = @p0, "RowVersion" = @p1, "UpdatedAt" = @p2
+WHERE "Id" = @p3 AND "RowVersion" = @p4;
+
+## correct code
+SELECT e."Id", e."AttemptCount", e."CodeHash", e."CreatedAt", e."Email", e."ExpiresAt", e."Purpose", e."RowVersion", e."Status", e."UpdatedAt"
+FROM "EmailOtpChallenges" AS e
+WHERE e."Email" = @email AND e."Purpose" = @purpose AND e."Status" = 0
+LIMIT 1
+
+UPDATE "EmailOtpChallenges" SET "RowVersion" = @p0, "Status" = @p1, "UpdatedAt" = @p2
+WHERE "Id" = @p3 AND "RowVersion" = @p4;
+
+## purge
+DELETE FROM "EmailOtpChallenges" AS e
+WHERE e."ExpiresAt" <= @now

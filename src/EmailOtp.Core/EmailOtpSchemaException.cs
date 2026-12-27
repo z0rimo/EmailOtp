@@ -14,7 +14,8 @@ public enum EmailOtpSchemaProblem
 
     /// <summary>
     /// The table does not have the structure the mapping expects, for example another collation, column type or
-    /// index. The message says what differs.
+    /// index, or it compares Email and Purpose in a way that could treat different addresses as the same. The message
+    /// says what differs.
     /// </summary>
     UnsupportedConfiguration = 2,
 
