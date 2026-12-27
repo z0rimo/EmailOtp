@@ -8,7 +8,7 @@
 
 | 예외 | 발생 위치 | 경우 |
 |------|-----------|------|
-| `ArgumentException` | 둘 다 | 이메일이나 purpose가 비었거나 너무 길거나, 이메일에 `@`가 없음 |
+| `ArgumentException` | 둘 다 | 이메일이나 purpose가 비었거나 너무 길거나, 이메일에 `@`가 없음. 직접 만든 정규화기가 돌려준 이메일의 앞이나 뒤에 공백이 있음 |
 | `ArgumentException` | `RequestAsync` | 이메일이나 purpose가 DB에서 다른 값으로 돌아옴([열 형식](providers.md) 참고). 메일은 나가지 않음 |
 | `InvalidOperationException` | 둘 다 | `DbContext`가 변경을 저장하지 않았거나, 조회가 [지연된 복제본](providers.md)으로 가서 새 행을 다시 읽지 못함. 설정을 고쳐야 하며 재시도로는 해결되지 않음 |
 | `EmailOtpSchemaException` | `RequestAsync` | SQL Server에서 표 구조가 매핑이 기대하는 것과 다름(예: 마이그레이션 미적용). 코드를 저장하지 않고 메일도 보내지 않음. 이유는 `Problem`에 있으며, `TransientError`일 때만 재시도로 풀릴 수 있음. [스키마 확인](providers.md#sql-server의-스키마-확인) 참고. `InvalidOperationException`을 상속함 |
