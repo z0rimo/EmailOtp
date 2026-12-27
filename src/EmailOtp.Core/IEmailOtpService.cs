@@ -30,6 +30,12 @@ public interface IEmailOtpService
     /// being activated after delivery, the mail was sent but the code is not active. Retrying does not help; fix the
     /// configuration.
     /// </exception>
+    /// <exception cref="EmailOtpSchemaException">
+    /// Entity Framework store on SQL Server: the table does not have the structure the mapping expects, for example a
+    /// migration was not applied. Nothing is stored or sent. <see cref="EmailOtpSchemaException.Problem"/> says why;
+    /// only <see cref="EmailOtpSchemaProblem.TransientError"/> may work when retried. It derives from
+    /// <see cref="InvalidOperationException"/>.
+    /// </exception>
     /// <exception cref="EmailOtpActivationException">
     /// The mail was sent but the new code was not activated: delivery finished after the code's delivery deadline, or
     /// a code requested later is already active (the later request finished first). The code that is active stays.

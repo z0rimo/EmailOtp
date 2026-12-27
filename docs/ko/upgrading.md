@@ -7,6 +7,10 @@
 **SQL Server에서는 마이그레이션이 필요합니다.** 0.3.0은 `Email`과 `Purpose`를 이진 콜레이션 `Latin1_General_100_BIN2`로
 매핑하므로, EmailOtp와 마찬가지로 DB도 두 값을 정확히 비교합니다. 다른 DB는 이 변경 때문에 마이그레이션할 필요가 없습니다.
 
+- 마이그레이션을 적용하기 전까지 `RequestAsync`는 `MigrationMissing`인 `EmailOtpSchemaException`을 던지고 아무것도 보내지
+  않습니다. 이미 발급한 코드는 계속 검증됩니다. [스키마 확인](providers.md#sql-server의-스키마-확인) 참고.
+- 패키지를 먼저 올리고 마이그레이션은 나중에 하려면 `EmailOtpSqlServerComparison.DatabaseCollation`을 고르세요.
+  마이그레이션이 필요 없지만 보호 범위가 더 좁습니다. [비교 방식](providers.md#비교-방식) 참고.
 - EF Core 도구로 마이그레이션을 추가하고(예: `dotnet ef migrations add EmailOtpBinaryCollation`) 0.3.0을 배포할 때
   적용하세요. 도구가 생성한 마이그레이션을 그대로 쓰세요. 생성된 마이그레이션은 열마다 인덱스
   `IX_EmailOtpChallenges_Email_Purpose`를 지우고, 열을 바꾸고, 인덱스를 다시 만듭니다. 손으로 쓴 마이그레이션은 인덱스를

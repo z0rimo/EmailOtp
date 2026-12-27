@@ -38,10 +38,13 @@
   다른 DB에서는 이 인덱스가 DB 콜레이션을 따릅니다. 콜레이션이 서로 다른 두 주소를 같다고 보면 두 주소가 한 슬롯을 함께
   씁니다. 한 주소로 코드를 요청하면 다른 주소의 active 코드가 교체되지만, 어느 코드도 상대 주소로는 검증되지 않습니다.
   요청 제한의 기준을 이메일 문자열 하나로 두지 말고 클라이언트 IP 같은 다른 기준도 함께 쓰세요.
+- **SQL Server의 스키마 확인:** 코드를 발급하기 전마다 EmailOtp가 표를 확인합니다. [아래](#sql-server의-스키마-확인)를
+  참고하세요.
 - **열 형식:** DB는 이메일과 purpose를 저장한 그대로 돌려줘야 합니다. 기본 매핑은 이 조건을 만족합니다. 매핑을 바꿔 값이
   다르게 돌아오면 `RequestAsync`가 메일을 보내기 전에 `ArgumentException`을 던집니다. 주소의 모든 문자를 담지 못하는
   유니코드 아닌 열(SQL Server의 `varchar`), 값을 공백으로 채우는 고정 길이 열, 대소문자를 바꾸는 값 변환기가 그
-  예입니다.
+  예입니다. SQL Server에서는 그보다 먼저 [스키마 확인](#sql-server의-스키마-확인)이 `nvarchar`가 아닌 열에서 요청을
+  멈춥니다.
 - **주 DB를 읽게 하세요.** `RequestAsync`는 메일을 보내기 전에 새 행을 다시 읽습니다. 애플리케이션이 조회를 지연된 읽기
   복제본으로 보내면 `RequestAsync`가 `InvalidOperationException`을 던지고 메일을 보내지 않을 수 있습니다. 이때 오류 문구는
   `SaveChanges` 재정의를 가리키지만 원인은 그것이 아닙니다.
@@ -64,3 +67,59 @@
   문장(`ExecuteDeleteAsync`)으로 실행하므로 전역 쿼리 필터가 적용되고, `DbContext`가 추적 중인 행은 건드리지 않습니다.
   0.3.0부터는 .NET 8 앱이 EF Core 9를 쓸 때도 동작합니다(메서드를 리플렉션으로 한 번 찾음). Trimming과 Native AOT는
   시험하지 않았습니다.
+
+## SQL Server의 스키마 확인
+
+0.3.0부터 SQL Server에서는 코드를 발급하기 전마다 EmailOtp가 애플리케이션의 DB 사용자로 자기 표의 구조를 읽어 매핑과
+비교합니다. 다르면 `RequestAsync`가 아무것도 저장하거나 보내기 전에 `EmailOtpSchemaException`을 던집니다. 이미 발급한
+코드는 계속 검증됩니다. 확인은 요청마다 하고 결과를 캐시하지 않으므로, 마이그레이션을 적용하면 다음 요청부터 반영됩니다.
+확인을 끌 수는 없습니다.
+
+`Email`과 `Purpose`가 매핑한 길이의 `nvarchar`이고 고른 [비교 방식](#비교-방식)의 콜레이션을 쓰는지, 그리고 표에
+`(Email, Purpose)`에 대한 필터 고유 인덱스가 매핑한 필터로 있고 꺼져 있지 않은지 확인합니다. 매핑에 스키마가 없으면 SQL
+Server가 EF Core의 명령에서 표를 찾는 방식 그대로, DB 사용자의 기본 스키마에서 찾고 없으면 `dbo`에서 찾습니다. 확인은
+context의 실행 전략 안에서 돌므로 `EnableRetryOnFailure`가 확인도 재시도합니다.
+
+| `Problem` | 원인 | 조치 |
+|---|---|---|
+| `MigrationMissing` | 열이 0.2.x가 만든 그대로 DB 콜레이션을 씀 | 애플리케이션의 마이그레이션을 적용하세요. [업그레이드](upgrading.md#022에서) 참고 |
+| `UnsupportedConfiguration` | 그 밖의 차이: 다른 콜레이션, 두 열의 콜레이션이 다름, 다른 열 형식, 인덱스가 없거나 다르거나 꺼져 있음, 표가 view나 synonym임, `AddEmailOtp` 뒤에 매핑을 바꿈. 무엇이 다른지는 메시지에 있음 | 표를 매핑에 맞추거나, 표에 맞는 비교 방식을 고르세요 |
+| `PermissionDenied` | 구조를 읽지 못함: DB 사용자가 표나 두 열 중 하나를 볼 수 없거나 표가 없음 | 표를 만들거나 사용자가 볼 수 있게 하세요. 아래 참고 |
+| `TransientError` | 이번 확인이 실패함(예: 시간 초과, 재시도 실행 전략의 재시도 뒤에도 실패). `IsTransient`는 이때만 `true` | 요청을 다시 시도하세요 |
+
+**권한.** 표를 쓰는 데 필요한 권한 외에는 필요 없습니다. 표나 그 스키마에 `SELECT`, `INSERT`, `UPDATE`, `DELETE` 권한이
+있거나 `db_datareader`와 `db_datawriter`에 속한 사용자는 열과 그 콜레이션, 인덱스를 읽을 수 있습니다. 이런 사용자는
+인덱스 필터의 내용은 읽지 못하므로, 확인은 그 내용을 비교하지 않고 인덱스가 `(Email, Purpose)`에 대한 필터 고유
+인덱스인지만 봅니다. 필터 내용까지 비교하려면 표에 `VIEW DEFINITION`을 주세요. 열이나 그 콜레이션을 읽지 못하면(예: 표에
+대한 `VIEW DEFINITION`을 거부함) 요청이 `PermissionDenied`로 멈춥니다.
+
+같은 요청 안에서 확인과 INSERT 사이에 바뀐 스키마는 그 요청에 반영되지 않습니다.
+
+Azure SQL Database도 SQL Server처럼 인식하지만 시험하지 않았습니다.
+
+### 비교 방식
+
+`EmailOtpModelOptions.SqlServerComparison`으로 고릅니다. 다른 provider는 이 값을 쓰지 않습니다.
+
+- **`Binary`**(기본): `Email`과 `Purpose`가 `Latin1_General_100_BIN2`를 쓰므로 DB가 두 값을 정확히 비교합니다.
+- **`DatabaseCollation`**은 보호 범위가 더 좁습니다. 0.2.x처럼 열이 DB 콜레이션을 그대로 쓰므로, 마이그레이션을 적용하기
+  전에 패키지를 먼저 올릴 수 있습니다. 누군가 DB 콜레이션이 다른 사용자의 주소와 같다고 보는 주소로 코드를 요청하면, 그
+  사용자의 진행 중인 코드가 무효가 될 수 있고 그 사용자는 코드를 다시 요청해야 합니다. 그 사용자로 인증되지는 않습니다.
+  코드는 여전히 보낸 주소와 purpose로만, 한 번만 검증됩니다. `Binary`에는 이 한계가 없습니다. 가능해지면 `Binary`로
+  옮기세요.
+  ```csharp
+  modelBuilder.AddEmailOtp(o => o.SqlServerComparison = EmailOtpSqlServerComparison.DatabaseCollation);
+  ```
+  이 선택은 모델에 엔티티 주석 `EmailOtp:SqlServerComparison`으로 남고 확인이 그것을 읽으므로, 다음 마이그레이션의
+  snapshot에 들어갑니다. 방식은 옵션으로 고르세요. 이 열에 주석이나 콜레이션을 직접 붙이지 마세요. 그렇게 바꾼 매핑은
+  `UnsupportedConfiguration`으로 판정됩니다.
+
+**방식을 바꾸면** 열이 바뀌므로 마이그레이션을 추가해 적용하세요. 적용하기 전까지 요청이 멈춥니다. `Binary`로 바꾼 뒤에는
+`MigrationMissing`, `DatabaseCollation`으로 바꾼 뒤에는 `UnsupportedConfiguration`입니다.
+
+**DB 콜레이션이 바뀌면**(SQL Server는 인덱스 `IX_EmailOtpChallenges_Email_Purpose`를 지운 뒤에만 허용함)
+`DatabaseCollation`을 쓰는 동안 열은 예전 콜레이션으로 남고 요청이 `UnsupportedConfiguration`으로
+멈춥니다. 두 열을 새 DB 콜레이션으로 바꾸거나(인덱스 `IX_EmailOtpChallenges_Email_Purpose`를 지우고, 열마다
+`COLLATE DATABASE_DEFAULT`로 바꾸고, 같은 필터로 인덱스를 다시 만듦), 마이그레이션으로 `Binary`로 옮기세요. DB 콜레이션을
+바꾼 뒤에는 애플리케이션을 다시 시작하거나 연결 풀을 비우세요. SQL Server는 바꾸기 전에 연 연결을 다시 쓸 수 있게 초기화하지
+못합니다.

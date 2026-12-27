@@ -11,6 +11,7 @@
 | `ArgumentException` | both | The email or purpose is empty, too long, or the email has no `@`. |
 | `ArgumentException` | `RequestAsync` | The email or purpose comes back from the database changed; see [column types](providers.md). No mail is sent. |
 | `InvalidOperationException` | both | Your `DbContext` did not write the change, or the new row could not be read back because reads go to a [replica that lags behind](providers.md). Fix the configuration; retrying does not help. |
+| `EmailOtpSchemaException` | `RequestAsync` | On SQL Server, the table does not have the structure the mapping expects, for example a migration was not applied. No code is saved and no mail is sent. `Problem` says why; only `TransientError` may work when retried. See [schema check](providers.md#schema-check-on-sql-server). It derives from `InvalidOperationException`. |
 | `EmailOtpActivationException` | `RequestAsync` | The mail was sent but the code was not activated: delivery finished after the code's deadline, or a code requested later is already active. It derives from `EmailOtpConcurrencyException`. |
 | `EmailOtpConcurrencyException` | both | A conflict persisted after the built-in retries. |
 | Whatever your sender throws | `RequestAsync` | Delivery failed. The new code is not activated. |

@@ -78,6 +78,9 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
     public async Task CreatePendingAsync(
         EmailOtpPendingChallenge challenge, CancellationToken cancellationToken = default)
     {
+        // Before anything is saved or mailed: on SQL Server the table must have the structure the mapping expects.
+        await SqlServerSchemaCheck.EnsureAsync(_db, cancellationToken);
+
         // A pending row is not Active, so it never collides with the filtered unique index — a plain insert.
         var now = _clock.GetUtcNow();
         var entity = new EmailOtpChallenge
