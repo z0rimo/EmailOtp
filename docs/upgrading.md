@@ -8,6 +8,10 @@
 `Latin1_General_100_BIN2`, so the database compares them exactly, as EmailOtp does. Other databases need no migration
 for this change.
 
+- Until the migration is applied, `RequestAsync` throws `EmailOtpSchemaException` with `MigrationMissing` and sends
+  nothing. Codes issued before still verify. See [schema check](providers.md#schema-check-on-sql-server).
+- To update the packages first and migrate later, choose `EmailOtpSqlServerComparison.DatabaseCollation`. It needs no
+  migration but protects less; see [comparison modes](providers.md#comparison-modes).
 - Add a migration with the EF Core tools, for example `dotnet ef migrations add EmailOtpBinaryCollation`, and apply it
   when you deploy 0.3.0. Use the migration the tools generate: it drops the index `IX_EmailOtpChallenges_Email_Purpose`,
   changes the column, and creates the index again, once for each column. A migration written by hand can leave out
