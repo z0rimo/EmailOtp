@@ -26,6 +26,12 @@ for this change.
 index is not a plain, valid B-tree index. A table created by EmailOtp passes. See
 [schema check on PostgreSQL](providers.md#schema-check-on-postgresql) for what is checked and how to change such a table.
 
+**If you use your own `IEmailOtpEmailNormalizer`:** an email it returns with white space at the start or end is now
+rejected with `ArgumentException` for requests and verifications, before anything is stored or sent. Trim in your
+normalizer, or handle the exception. A code requested before the upgrade for such an address can no longer be
+verified; it expires as usual and `PurgeExpiredAsync` removes it. Stored rows are not changed. With the default
+normalizer nothing changes.
+
 ## From 0.2.1
 
 Version 0.2.2 fixes bugs; the [changelog](https://github.com/z0rimo/EmailOtp/blob/main/CHANGELOG.md) lists them. No

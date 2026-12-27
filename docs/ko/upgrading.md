@@ -24,6 +24,11 @@
 멈춥니다. EmailOtp가 만든 표는 통과합니다. 무엇을 확인하는지와 그런 표를 고치는 방법은
 [PostgreSQL의 스키마 확인](providers.md#postgresql의-스키마-확인)을 보세요.
 
+**직접 만든 `IEmailOtpEmailNormalizer`를 쓴다면:** 앞이나 뒤에 공백이 있는 이메일을 돌려주면 이제 요청과 검증 모두
+아무것도 저장하거나 보내기 전에 `ArgumentException`으로 거부합니다. 정규화기에서 Trim하거나 예외를 처리하세요. 업그레이드
+전에 그런 주소로 요청한 코드는 더는 검증할 수 없고, 평소처럼 만료되어 `PurgeExpiredAsync`가 지웁니다. 저장된 행은 바꾸지
+않습니다. 기본 정규화기를 쓰면 바뀌는 것이 없습니다.
+
 ## 0.2.1에서
 
 0.2.2는 버그를 고칩니다. 목록은 [변경 기록(영어)](https://github.com/z0rimo/EmailOtp/blob/main/CHANGELOG.md)에 있습니다.

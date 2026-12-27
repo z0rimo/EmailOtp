@@ -8,7 +8,7 @@
 
 | Exception | From | When |
 |-----------|------|------|
-| `ArgumentException` | both | The email or purpose is empty, too long, or the email has no `@`. |
+| `ArgumentException` | both | The email or purpose is empty, too long, or the email has no `@`. The email returned by a custom normalizer starts or ends with white space. |
 | `ArgumentException` | `RequestAsync` | The email or purpose comes back from the database changed; see [column types](providers.md). No mail is sent. |
 | `InvalidOperationException` | both | Your `DbContext` did not write the change, or the new row could not be read back because reads go to a [replica that lags behind](providers.md). Fix the configuration; retrying does not help. |
 | `EmailOtpSchemaException` | `RequestAsync` | On SQL Server, the table does not have the structure the mapping expects, for example a migration was not applied. On PostgreSQL, the table could treat two different addresses as the same, for example with `citext` or a nondeterministic collation. No code is saved and no mail is sent. `Problem` says why; only `TransientError` may work when retried. See schema check on [SQL Server](providers.md#schema-check-on-sql-server) and [PostgreSQL](providers.md#schema-check-on-postgresql). It derives from `InvalidOperationException`. |

@@ -16,3 +16,8 @@
 `IEmailOtpStore`에는 만료 row 정기 정리를 위한 `PurgeExpiredAsync(now)`도 있습니다. store를 직접 만든다면
 `VerifyAsync`는 이메일과 purpose를 정확히 비교해야 하고, `CreatePendingAsync`는 받은 그대로 저장할 수 없으면 예외를
 던져야 합니다.
+
+직접 만든 `IEmailOtpEmailNormalizer`의 결과는 그대로 씁니다. EmailOtp가 Trim하거나 바꾸지 않습니다. 0.3.0부터는 결과의
+앞이나 뒤에 공백이 있으면 요청과 검증 모두 store를 부르기 전에 `ArgumentException`으로 거부합니다. 공백은
+`char.IsWhiteSpace`가 인정하는 문자이고, `string.Trim()`이 지우는 문자와 같습니다. 그래서 기본 정규화기의 결과는 늘
+통과합니다. 폭 없는 공백(U+200B)처럼 공백이 아닌 문자는 그대로 둡니다.
