@@ -17,6 +17,7 @@
 | Whatever your sender throws | `RequestAsync` | Delivery failed. The new code is not activated. |
 | `InvalidOperationException` | `RequestAsync`, `VerifyAsync`, `IEmailOtpIssuer.IssueAsync` | `HashFormat = V2` or `PreviousSecrets` is set with a custom hasher, or with a custom store that does not implement `IEmailOtpHashMatchingStore`. Nothing is stored. Every request and verification fails until the configuration is fixed. See [hash format and secret rotation](#hash-format-and-secret-rotation). |
 | `ArgumentException` | `IEmailOtpIssuer` | The ticket was not issued by this service provider, or the provider was disposed. See [issuing and delivering separately](#issuing-and-delivering-separately). |
+| `InvalidOperationException` | `IEmailOtpIssuer` | Another confirmation or report with the same ticket is still running. Nothing is changed by this call. |
 
 If you look up an account before calling `RequestAsync`, handle these so that the response stays the same whether
 or not the account exists.

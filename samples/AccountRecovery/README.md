@@ -71,7 +71,9 @@ a background queue: answer at once, and look up the account and request the code
 not provide such a queue; it is part of your application.
 
 **Rate limits live in memory.** With several instances, use a shared store or a limit in front of the application.
-Behind a proxy, configure forwarded headers first, or every client shares the proxy's address.
+Behind a proxy, configure forwarded headers first, or every client shares the proxy's address. The per-address limit
+also counts unknown addresses, so its `429` does not show whether an account exists. How the keys are made and the
+setting `OTP_RATE_LIMIT_SECRET` are described in [Rate limits](../README.md#rate-limits).
 
 **Sessions.** The stamp check reads the database on every authenticated request. ASP.NET Core Identity does the
 same job with a configurable interval.

@@ -17,6 +17,7 @@
 | sender가 던진 예외 | `RequestAsync` | 발송 실패. 새 코드는 활성화되지 않음 |
 | `InvalidOperationException` | `RequestAsync`, `VerifyAsync`, `IEmailOtpIssuer.IssueAsync` | `HashFormat = V2`나 `PreviousSecrets`를 직접 만든 hasher, 또는 `IEmailOtpHashMatchingStore`를 구현하지 않은 직접 만든 store와 함께 설정함. 아무것도 저장하지 않음. 설정을 고칠 때까지 모든 요청과 검증이 실패함. [해시 형식과 비밀 교체](#해시-형식과-비밀-교체) 참고 |
 | `ArgumentException` | `IEmailOtpIssuer` | 이 service provider가 발급하지 않은 ticket이거나 provider가 dispose됨. [발급과 발송 나누기](#발급과-발송-나누기) 참고 |
+| `InvalidOperationException` | `IEmailOtpIssuer` | 같은 ticket의 다른 확인이나 보고가 아직 실행 중임. 이 호출은 아무것도 바꾸지 않음 |
 
 `RequestAsync` 전에 계정을 조회한다면, 계정이 있든 없든 응답이 같도록 이 예외들을 처리하세요.
 
