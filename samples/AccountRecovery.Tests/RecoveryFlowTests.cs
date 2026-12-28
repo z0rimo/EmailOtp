@@ -205,6 +205,57 @@ public sealed class RecoveryFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task Unknown_address_reaches_the_limit_with_the_same_responses()
+    {
+        var clock = new ManualClock();   // so both Retry-After values are taken at the same time
+        using var test = new RecoveryFlowTests(s => s.AddSingleton<TimeProvider>(clock));
+        var known = new List<string>();
+        var unknown = new List<string>();
+        for (var i = 0; i <= OtpRateLimits.CodesPerEmailPer10Minutes; i++)
+        {
+            known.Add(await Describe(await test.RequestCode()));
+            unknown.Add(await Describe(await test.RequestCode("nobody@example.com")));
+            clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        Assert.Equal(known, unknown);
+        Assert.StartsWith("429 ", known[^1]);
+        Assert.Contains("Retry-After=420", known[^1]);   // 10 minutes after the first request, 3 minutes ago
+        Assert.Equal(OtpRateLimits.CodesPerEmailPer10Minutes, test.Outbox.Messages.Count);   // all to the known address
+    }
+
+    private sealed class ManualClock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
+    }
+
+    [Fact]
+    public async Task An_address_the_normalizer_rejects_gets_400_whether_or_not_the_account_exists()
+    {
+        using var test = new RecoveryFlowTests(s => s.AddSingleton<IEmailOtpEmailNormalizer, RejectingNormalizer>());
+        test.AddAccount("reject@example.com", OldPassword);
+
+        var known = await Describe(await test.RequestCode("reject@example.com"));
+        var unknown = await Describe(await test.RequestCode("reject-nobody@example.com"));
+
+        Assert.StartsWith("400 ", known);
+        Assert.Equal(known, unknown);
+        Assert.Empty(test.Outbox.Messages);
+    }
+
+    private sealed class RejectingNormalizer : IEmailOtpEmailNormalizer
+    {
+        public string Normalize(string email) =>
+            email.StartsWith("reject", StringComparison.Ordinal)
+                ? throw new ArgumentException("Rejected by the normalizer.", nameof(email))
+                : email.Trim().ToLowerInvariant();
+    }
+
+    [Fact]
     public async Task Too_many_code_requests_from_one_client_return_429()
     {
         for (var i = 0; i < OtpRateLimits.PerClientPerMinute; i++)
@@ -281,7 +332,9 @@ public sealed class RecoveryFlowTests : IDisposable
 
         var lines = _logs.Lines.Concat(failing._logs.Lines).ToList();
         Assert.NotEmpty(lines);
-        foreach (var secret in new[] { code, WrongCodeFor(code), failingCode, NewPassword, OldPassword, Email, "other@example.com", "nobody@example.com" })
+        var limits = _app.Services.GetRequiredService<OtpRateLimits>();
+        var keys = new[] { Email, "other@example.com", "nobody@example.com" }.Select(e => limits.AddressKey(e, Purposes.PasswordReset));
+        foreach (var secret in new[] { code, WrongCodeFor(code), failingCode, NewPassword, OldPassword, Email, "other@example.com", "nobody@example.com" }.Concat(keys))
             Assert.DoesNotContain(lines, line => line.Contains(secret, StringComparison.OrdinalIgnoreCase));
     }
 

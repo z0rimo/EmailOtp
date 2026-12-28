@@ -46,10 +46,20 @@ app.UseRateLimiter();
 var auth = app.MapGroup("/auth").RequireRateLimiting(OtpRateLimits.PerClient);
 
 auth.MapPost("/request-code", async (
-    RequestCode body, IEmailOtpService otp, OtpRateLimits limits, CancellationToken ct) =>
+    RequestCode body, IEmailOtpService otp, OtpRateLimits limits, HttpContext http, CancellationToken ct) =>
 {
-    if (!limits.TryRequestCode(body.Email))
-        return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+    string key;
+    try
+    {
+        key = limits.AddressKey(body.Email, EmailOtpPurposes.Login);
+    }
+    catch (ArgumentException)
+    {
+        return Results.BadRequest("Enter a valid email address.");
+    }
+
+    if (limits.TryRequestCode(key) is { } retryAfter)
+        return OtpRateLimits.TooManyRequests(http, retryAfter);
 
     try
     {
