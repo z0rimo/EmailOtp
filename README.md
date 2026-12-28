@@ -132,7 +132,7 @@ Runnable samples with tests: a [minimal API](https://github.com/z0rimo/EmailOtp/
 ## Before you go to production
 
 - **Add rate limiting** to both endpoints, by email, IP and other abuse signals. The attempt limit protects a single
-  code; it does not stop request spam.
+  code; it does not stop request spam. See [Rate limits](https://github.com/z0rimo/EmailOtp/blob/main/docs/rate-limits.md).
 - **Don't call `VerifyAsync` inside a transaction that may roll back.** A rollback makes a used code work again and
   forgets wrong guesses. Don't call `RequestAsync` inside your own transaction either.
   See [transactions](https://github.com/z0rimo/EmailOtp/blob/main/docs/usage.md#transactions).

@@ -16,6 +16,7 @@
 | `EmailOtpConcurrencyException` | 둘 다 | 내장 재시도 뒤에도 충돌이 남음 |
 | sender가 던진 예외 | `RequestAsync` | 발송 실패. 새 코드는 활성화되지 않음 |
 | `ArgumentException` | `IEmailOtpIssuer` | 이 service provider가 발급하지 않은 ticket이거나 provider가 dispose됨. [발급과 발송 나누기](#발급과-발송-나누기) 참고 |
+| `InvalidOperationException` | `IEmailOtpIssuer` | 같은 ticket으로 한 확인이나 보고가 아직 실행 중임. 이 호출은 아무것도 바꾸지 않음 |
 
 `RequestAsync` 전에 계정을 조회한다면, 계정이 있든 없든 응답이 같도록 이 예외들을 처리하세요.
 

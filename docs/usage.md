@@ -16,6 +16,7 @@
 | `EmailOtpConcurrencyException` | both | A conflict persisted after the built-in retries. |
 | Whatever your sender throws | `RequestAsync` | Delivery failed. The new code is not activated. |
 | `ArgumentException` | `IEmailOtpIssuer` | The ticket was not issued by this service provider, or the provider was disposed. See [issuing and delivering separately](#issuing-and-delivering-separately). |
+| `InvalidOperationException` | `IEmailOtpIssuer` | Another confirmation or report with the same ticket is still running. Nothing is changed by this call. |
 
 If you look up an account before calling `RequestAsync`, handle these so that the response stays the same whether
 or not the account exists.

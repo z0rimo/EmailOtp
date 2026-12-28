@@ -54,4 +54,4 @@ purpose it was issued for, even if the database collation treats another value a
 > **Rate limiting is your responsibility.** The per-challenge attempt cap stops guessing a *single* code; it
 > does **not** stop request spam, repeated challenge replacement, distributed abuse, or endpoint flooding.
 > Add application-level throttling on both the request and verify endpoints, keyed by email, IP, and any
-> broader abuse signals, before exposing this publicly.
+> broader abuse signals, before exposing this publicly. See [Rate limits](rate-limits.md).
