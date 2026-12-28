@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - `EmailOtpConcurrencyException` is no longer sealed.
+- `EmailOtpOptions.ToString()` lists the settings without `Secret` or the previous secrets, which are shown by key id, so logging the options object no longer prints the secret. The debugger shows the same text. Serializing the options, for example with `System.Text.Json`, is unchanged and still includes the secrets.
 - SQL Server: `Email` and `Purpose` use a binary collation (`Latin1_General_100_BIN2`); a migration is required. See [Upgrading](docs/upgrading.md#from-022).
 - On PostgreSQL, the index filter `"Status" = 0` is chosen automatically. A filter you pass is still used as given, and a schema made with the filter passed explicitly needs no migration. Other providers keep `[Status] = 0`.
 - When two requests for the same email and purpose overlap and the earlier one finishes sending last, its code is no longer activated: the code requested later stays active, and `RequestAsync` throws `EmailOtpActivationException` for the earlier request. The order is the time each request started, by the clock of the instance that handled it, so keep the clocks of your instances in sync. With the same time, the code activated last stays, as before.
