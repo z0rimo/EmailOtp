@@ -27,11 +27,18 @@ public sealed class OtpRateLimits
     private readonly TimeProvider _time;
     private readonly byte[] _secret;
     private readonly Dictionary<string, (DateTimeOffset Start, int Count)> _windows = new();
+    private DateTimeOffset _lastCleanup;
+
+    public static readonly TimeSpan CleanupInterval = TimeSpan.FromMinutes(1);
+
+    /// <summary>The most addresses counted at once. Above it, new addresses are refused until a cleanup.</summary>
+    public int MaxAddresses { get; init; } = 100_000;
 
     public OtpRateLimits(IEmailOtpEmailNormalizer normalizer, TimeProvider time, IConfiguration configuration)
     {
         _normalizer = normalizer;
         _time = time;
+        _lastCleanup = time.GetUtcNow();
         var configured = configuration["OTP_RATE_LIMIT_SECRET"];
         _secret = string.IsNullOrEmpty(configured) ? RandomNumberGenerator.GetBytes(32) : Encoding.UTF8.GetBytes(configured);
     }
@@ -48,20 +55,33 @@ public sealed class OtpRateLimits
     }
 
     /// <summary>
-    /// Counts one code for <paramref name="key"/>. Returns <see langword="null"/> if it is allowed, or the time until
-    /// the window of this key ends. A window starts with the first code for the key.
+    /// Counts one code for <paramref name="key"/>. Returns <see langword="null"/> if it is allowed, or how long to wait.
+    /// A window starts with the first code for the key, and the wait is the time left in it.
     /// </summary>
+    /// <remarks>
+    /// The check and the count happen under one lock, so parallel requests cannot pass the limit. Ended windows are
+    /// removed at most once per <see cref="CleanupInterval"/>, not on every call. When <see cref="MaxAddresses"/>
+    /// addresses are counted, a new address is refused until a cleanup makes room (fail closed), so a flood of random
+    /// addresses cannot make the counters grow without bound; the wait is then the time until the next cleanup.
+    /// </remarks>
     public TimeSpan? TryRequestCode(string key)
     {
         var now = _time.GetUtcNow();
         lock (_windows)
         {
-            if (_windows.Count > 10_000)
-                foreach (var old in _windows.Where(w => now - w.Value.Start >= EmailWindow).Select(w => w.Key).ToList())
-                    _windows.Remove(old);
+            if (now - _lastCleanup >= CleanupInterval)
+            {
+                foreach (var ended in _windows.Where(w => now - w.Value.Start >= EmailWindow).Select(w => w.Key).ToList())
+                    _windows.Remove(ended);
+                _lastCleanup = now;
+            }
 
             if (!_windows.TryGetValue(key, out var window) || now - window.Start >= EmailWindow)
+            {
+                if (!_windows.ContainsKey(key) && _windows.Count >= MaxAddresses)
+                    return _lastCleanup + CleanupInterval - now;
                 window = (now, 0);
+            }
             if (window.Count >= CodesPerEmailPer10Minutes)
                 return window.Start + EmailWindow - now;
             _windows[key] = (window.Start, window.Count + 1);

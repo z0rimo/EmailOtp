@@ -156,6 +156,50 @@ public sealed class OtpFlowTests : IDisposable
         Assert.DoesNotContain("user", a.AddressKey(Email, "login"), StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task Parallel_requests_for_one_address_never_pass_the_limit()
+    {
+        var normalizer = _app.Services.GetRequiredService<IEmailOtpEmailNormalizer>();
+        for (var round = 0; round < 20; round++)
+        {
+            var limits = new OtpRateLimits(normalizer, TimeProvider.System, new ConfigurationBuilder().Build());
+            var key = limits.AddressKey(Email, "login");
+            using var start = new ManualResetEventSlim();
+            var calls = Enumerable.Range(0, 32).Select(_ => Task.Run(() =>
+            {
+                start.Wait();
+                return limits.TryRequestCode(key) is null;
+            })).ToList();
+            start.Set();
+
+            Assert.Equal(OtpRateLimits.CodesPerEmailPer10Minutes, (await Task.WhenAll(calls)).Count(allowed => allowed));
+        }
+    }
+
+    [Fact]
+    public void Ended_windows_are_removed_at_most_once_per_cleanup_interval_and_a_full_table_refuses_new_addresses()
+    {
+        var clock = new ManualClock();
+        var limits = new OtpRateLimits(_app.Services.GetRequiredService<IEmailOtpEmailNormalizer>(), clock,
+            new ConfigurationBuilder().Build()) { MaxAddresses = 2 };
+
+        Assert.Null(limits.TryRequestCode("a"));
+        Assert.Null(limits.TryRequestCode("b"));
+        Assert.Equal(OtpRateLimits.CleanupInterval, limits.TryRequestCode("c"));   // full: fail closed
+        Assert.Null(limits.TryRequestCode("a"));                                     // counted addresses still work
+
+        clock.Advance(TimeSpan.FromSeconds(570));   // 9:30: a cleanup runs, but no window has ended
+        Assert.Equal(TimeSpan.FromMinutes(1), limits.TryRequestCode("c"));
+
+        clock.Advance(TimeSpan.FromSeconds(40));    // 10:10: the windows have ended, the next cleanup is at 10:30
+        Assert.Equal(TimeSpan.FromSeconds(20), limits.TryRequestCode("c"));
+
+        clock.Advance(TimeSpan.FromSeconds(20));    // 10:30: the cleanup removes a and b
+        Assert.Null(limits.TryRequestCode("c"));
+        Assert.Null(limits.TryRequestCode("d"));
+        Assert.NotNull(limits.TryRequestCode("e"));
+    }
+
     private sealed class ManualClock : TimeProvider
     {
         private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);

@@ -42,6 +42,11 @@ numbers are for the samples, not recommendations; size them for your application
 - **A refused request** gets `429` with `Retry-After`: the seconds until the window of that address ends, rounded
   up. A window starts with the first code for the address. The per-client limit answers `429` without
   `Retry-After`.
+- **The counters are bounded.** The check and the count happen under one lock, so parallel requests for one address
+  cannot pass the limit. Ended windows are removed at most once a minute. At most 100,000 addresses are counted at
+  once; above that, a new address gets `429` until the next cleanup makes room (fail closed), so a flood of random
+  addresses cannot grow the memory without bound. `Retry-After` is then the time until that cleanup. Addresses
+  already counted are not affected.
 - **The counters live in memory, per instance.** With several instances, use a shared store or a limit in front of
   the application. Behind a proxy, configure forwarded headers first, or every client shares the proxy's address.
 
