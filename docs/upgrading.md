@@ -18,7 +18,8 @@ for this change.
   the index and fail.
 - The generated migration removes a default value that you added to `Email` or `Purpose` in the database yourself.
   EmailOtp does not set one.
-- The index is created twice. On a large table, delete expired codes first with `PurgeExpiredAsync`.
+- The index is created twice, and requests wait while the migration runs. On a large table, delete expired codes first
+  with `PurgeExpiredAsync` and apply the migration at a quiet time.
 - Rolling back the migration can fail if, by then, two active codes differ only in case. The data is kept.
 - If you call `Database.Migrate()` at startup, on EF Core 9 and later it throws until you add the migration:
 
