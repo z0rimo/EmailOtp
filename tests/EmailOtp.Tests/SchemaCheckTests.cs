@@ -309,11 +309,98 @@ public class SchemaCheckTests
         AssertProblem(EmailOtpSchemaProblem.UnsupportedConfiguration, Compare(expected, Table(Binary)), "no unique index");
     }
 
+    /// <summary>
+    /// SQL Server stores a filter in its own form, for example <c>[Status] IN (0)</c> as <c>([Status]=(0))</c>. A mapping
+    /// written that way, with the index made from it, is accepted; any other stored condition is not, unless it is the
+    /// mapped filter itself.
+    /// </summary>
+    [Theory]
+    [InlineData("[Status] IN (0)", "([Status]=(0))", true)]
+    [InlineData("[Status] = 1", "([Status]=(1))", true)] // the mapped filter, as before
+    [InlineData("[Status] IN (0)", "([Status]=(0) OR [Status]=(1))", false)]
+    [InlineData("[Status] IN (0)", "([Status]=(1))", false)]
+    [InlineData("[Status] IN (0)", "([Status]=(0) AND [AttemptCount]<(5))", false)]
+    [InlineData("[Status] IN (0)", "([AttemptCount]=(0))", false)]
+    public void A_filter_is_accepted_as_mapped_or_as_the_stored_form_of_the_active_status(string mapped, string stored, bool accepted)
+    {
+        var expected = ExpectedFor(b => b.AddEmailOtp(o => o.ActiveIndexFilter = mapped));
+        var problem = Compare(expected, Table(Binary) with { Filter = stored });
+
+        if (accepted)
+            Assert.Null(problem);
+        else
+            AssertProblem(EmailOtpSchemaProblem.UnsupportedConfiguration, problem, "with the mapped filter");
+    }
+
+    [Theory]
+    [InlineData("SQL_Latin1_General_CP1_CI_AS", StringComparison.OrdinalIgnoreCase)]
+    [InlineData("Latin1_General_100_CI_AS_SC_UTF8", StringComparison.OrdinalIgnoreCase)]
+    [InlineData("Korean_Wansung_CI_AS", StringComparison.OrdinalIgnoreCase)]
+    [InlineData("Latin1_General_100_CS_AS", StringComparison.Ordinal)]
+    [InlineData("Latin1_General_100_BIN2", StringComparison.Ordinal)]
+    [InlineData("Latin1_General_BIN", StringComparison.Ordinal)]
+    [InlineData("Turkish_CI_AS", StringComparison.Ordinal)]
+    [InlineData("Azeri_Latin_100_CI_AS", StringComparison.Ordinal)]
+    [InlineData(null, StringComparison.Ordinal)]
+    public void Names_compare_as_the_database_collation_does(string? collation, StringComparison expected)
+        => Assert.Equal(expected, NameComparison(collation));
+
+    /// <summary>
+    /// SQL Server stores a filter as it was written, so in a database that tells names apart by case, <c>[status]</c>
+    /// can be another column: a filter or an index key on it is accepted only where case is ignored.
+    /// </summary>
+    [Theory]
+    [InlineData(DatabaseDefault, true)]
+    [InlineData("Latin1_General_100_CS_AS", false)]
+    [InlineData(Binary, false)]
+    public void Names_in_the_filter_and_the_keys_follow_the_database_collation(string databaseCollation, bool accepted)
+    {
+        var expected = ExpectedFor(b => b.AddEmailOtp());
+        var filter = Compare(expected, Table(Binary, databaseCollation) with { Filter = "([status]=(0))" });
+        var keys = Compare(expected, Table(Binary, databaseCollation) with { IndexKeys = ["email", "Purpose"] });
+
+        if (accepted)
+        {
+            Assert.Null(filter);
+            Assert.Null(keys);
+        }
+        else
+        {
+            AssertProblem(EmailOtpSchemaProblem.UnsupportedConfiguration, filter, "with the mapped filter");
+            AssertProblem(EmailOtpSchemaProblem.UnsupportedConfiguration, keys, "with the mapped filter");
+        }
+    }
+
+    [Fact]
+    public void The_active_condition_comes_from_the_model()
+    {
+        Assert.Equal("Status = 0", ExpectedFor(b => b.AddEmailOtp()).ActiveCondition);
+        Assert.Equal("state = 0", ExpectedFor(b =>
+        {
+            b.AddEmailOtp();
+            b.Entity(b.Model.GetEntityTypes().Single().Name).Property("Status").HasColumnName("state");
+        }).ActiveCondition);
+    }
+
+    [Fact]
+    public void A_status_stored_another_way_accepts_only_the_mapped_filter()
+    {
+        var expected = ExpectedFor(b =>
+        {
+            b.AddEmailOtp(o => o.ActiveIndexFilter = "[Status] IN (0)");
+            b.Entity(b.Model.GetEntityTypes().Single().Name).Property("Status").HasConversion<string>();
+        });
+
+        Assert.Null(expected.ActiveCondition);
+        AssertProblem(EmailOtpSchemaProblem.UnsupportedConfiguration,
+            Compare(expected, Table(Binary) with { Filter = "([Status]=(0))" }), "with the mapped filter");
+    }
+
     [Theory]
     [InlineData("([Status]=(0))", "[Status] = 0")]
     [InlineData("([Status]=(0))", "\"Status\" = 0")]
     public void Filters_are_compared_without_quoting_and_spaces(string stored, string mapped)
-        => Assert.Equal(NormalizeFilter(mapped), NormalizeFilter(stored));
+        => Assert.True(FilterMatches(stored, mapped, activeCondition: null, StringComparison.OrdinalIgnoreCase));
 
     [Fact]
     public void Messages_carry_no_data()

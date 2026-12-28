@@ -83,7 +83,8 @@ every request and nothing is cached, so a migration takes effect with the next r
 
 It checks that `Email` and `Purpose` are `nvarchar` of the mapped length with the collation of the chosen
 [comparison](#comparison-modes), and that the table has the filtered unique index on `(Email, Purpose)` with the mapped
-filter, and that the index is enabled. Without a schema in the mapping, the table is looked up as SQL Server looks up
+filter, and that the index is enabled. A filter you mapped in another form, such as `[Status] IN (0)`, is also
+accepted when SQL Server stores it as `[Status] = 0`. Without a schema in the mapping, the table is looked up as SQL Server looks up
 EF Core's commands: in the database user's default schema, then in `dbo`. The check runs inside the context's execution
 strategy, so `EnableRetryOnFailure` also retries it.
 
@@ -131,3 +132,56 @@ requests stop with `UnsupportedConfiguration`. Either change both columns to the
 index `IX_EmailOtpChallenges_Email_Purpose`, change each column with `COLLATE DATABASE_DEFAULT`, and create the index
 again with the same filter), or move to `Binary` with a migration. After the database collation changes, restart
 the application or clear its connection pools: SQL Server cannot reset connections opened before the change.
+
+## Schema check on PostgreSQL
+
+From 0.3.0, before each code is issued on PostgreSQL, EmailOtp reads how its table compares `Email` and `Purpose`,
+with your application's database user. If the database could treat two different addresses as the same,
+`RequestAsync` throws `EmailOtpSchemaException` before anything is saved or mailed. Codes issued earlier still verify,
+only for the address and purpose they were sent to. The check runs on every request, nothing is cached, and it cannot
+be turned off. PostgreSQL needs no migration for 0.3.0; a table created by EmailOtp passes.
+
+The table passes when:
+
+- `Email` and `Purpose` are `varchar` or `text`, also through a domain, and a `varchar` is at least as long as the
+  mapping (320 and 64 by default);
+- their collations, and the collation of a domain they use, are deterministic (the database default is);
+- the unique index on `(Email, Purpose)` with the mapped filter is a valid B-tree index on these two key columns
+  (`INCLUDE` columns are allowed), with deterministic key collations and the default operator class or
+  `text_pattern_ops`, `varchar_pattern_ops` or `bpchar_pattern_ops`. On a partitioned table this is the index of the
+  parent table, which is valid only once every partition has its index. A filter you mapped in another form, such as
+  `"Status" IN (0)`, is also accepted when PostgreSQL stores it as `"Status" = 0`.
+
+Without a schema in the mapping, the table is the one EF Core uses: the first of that name in the user's `search_path`.
+The check runs inside the context's execution strategy, so `EnableRetryOnFailure` also retries it.
+
+| `Problem` | Cause | What to do |
+|---|---|---|
+| `UnsupportedConfiguration` | A column is `citext` or another type, or shorter than the mapping; a column, domain or index key has a nondeterministic collation; the index is missing, not unique, not valid (for example after a failed `CREATE INDEX CONCURRENTLY`), not B-tree, on an expression, on other columns, with another filter or another operator class; the table is a view, materialized view or foreign table; or the mapping was changed after `AddEmailOtp`. The message says which. | Change the table as below. |
+| `PermissionDenied` | The table could not be found or read: it does not exist, or the user lacks `USAGE` on its schema or may not read the system catalogs. | Create the table, or grant `USAGE` on its schema. |
+| `TransientError` | The check failed this time, for example after a timeout, also after the retries of a retrying execution strategy. `IsTransient` is `true` only here. | Retry the request. |
+
+`MigrationMissing` does not occur on PostgreSQL.
+
+**Permissions.** `USAGE` on the table's schema is enough to read everything the check needs; the privileges on the
+table are what EF Core needs anyway.
+
+**Fixing a table.** If you used `citext` or a nondeterministic collation to ignore case, you do not need it: the default
+normalizer already lowercases the address. For example:
+
+```sql
+DROP INDEX "IX_EmailOtpChallenges_Email_Purpose";
+ALTER TABLE "EmailOtpChallenges"
+    ALTER COLUMN "Email" TYPE character varying(320) COLLATE "default",
+    ALTER COLUMN "Purpose" TYPE character varying(64) COLLATE "default";
+CREATE UNIQUE INDEX "IX_EmailOtpChallenges_Email_Purpose"
+    ON "EmailOtpChallenges" ("Email", "Purpose") WHERE "Status" = 0;
+```
+
+Creating the index fails if two active rows have addresses that are now different only in case or in a way the old
+collation ignored; delete or expire the older one first. An index left not valid by a failed
+`CREATE INDEX CONCURRENTLY` must be dropped and created again.
+
+A schema change made between the check and the insert of the same request is not seen by that request.
+
+Tested with PostgreSQL 17 and Npgsql.EntityFrameworkCore.PostgreSQL 8, 9 and 10.

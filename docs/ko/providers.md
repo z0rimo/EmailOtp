@@ -76,7 +76,8 @@
 확인을 끌 수는 없습니다.
 
 `Email`과 `Purpose`가 매핑한 길이의 `nvarchar`이고 고른 [비교 방식](#비교-방식)의 콜레이션을 쓰는지, 그리고 표에
-`(Email, Purpose)`에 대한 필터 고유 인덱스가 매핑한 필터로 있고 꺼져 있지 않은지 확인합니다. 매핑에 스키마가 없으면 SQL
+`(Email, Purpose)`에 대한 필터 고유 인덱스가 매핑한 필터로 있고 꺼져 있지 않은지 확인합니다. `[Status] IN (0)`처럼 다른 형태로 매핑한 필터도 SQL Server가
+`[Status] = 0`으로 저장하면 통과합니다. 매핑에 스키마가 없으면 SQL
 Server가 EF Core의 명령에서 표를 찾는 방식 그대로, DB 사용자의 기본 스키마에서 찾고 없으면 `dbo`에서 찾습니다. 확인은
 context의 실행 전략 안에서 돌므로 `EnableRetryOnFailure`가 확인도 재시도합니다.
 
@@ -123,3 +124,53 @@ Azure SQL Database도 SQL Server처럼 인식하지만 시험하지 않았습니
 `COLLATE DATABASE_DEFAULT`로 바꾸고, 같은 필터로 인덱스를 다시 만듦), 마이그레이션으로 `Binary`로 옮기세요. DB 콜레이션을
 바꾼 뒤에는 애플리케이션을 다시 시작하거나 연결 풀을 비우세요. SQL Server는 바꾸기 전에 연 연결을 다시 쓸 수 있게 초기화하지
 못합니다.
+
+## PostgreSQL의 스키마 확인
+
+0.3.0부터 PostgreSQL에서는 코드를 발급하기 전마다 EmailOtp가 애플리케이션의 DB 사용자로 자기 표가 `Email`과 `Purpose`를
+어떻게 비교하는지 읽습니다. DB가 서로 다른 두 주소를 같다고 볼 수 있으면 `RequestAsync`가 아무것도 저장하거나 보내기 전에
+`EmailOtpSchemaException`을 던집니다. 이미 발급한 코드는 계속 검증되고, 보낸 주소와 목적에만 맞습니다. 확인은 요청마다
+하고 결과를 캐시하지 않으며, 끌 수 없습니다. PostgreSQL은 0.3.0에서 마이그레이션이 필요 없고, EmailOtp가 만든 표는
+통과합니다.
+
+다음을 모두 만족하면 통과합니다.
+
+- `Email`과 `Purpose`가 `varchar`나 `text`이고(도메인을 거쳐도 됨), `varchar`라면 매핑한 길이(기본 320, 64) 이상입니다.
+- 두 열의 콜레이션과, 열이 쓰는 도메인의 콜레이션이 결정적(deterministic)입니다. DB 기본 콜레이션은 결정적입니다.
+- 매핑한 필터를 가진 `(Email, Purpose)` 고유 인덱스가 이 두 키 열에 대한 유효한 B-tree 인덱스입니다(`INCLUDE` 열은
+  괜찮음). 키 콜레이션이 결정적이고, 연산자 클래스는 기본 클래스나 `text_pattern_ops`, `varchar_pattern_ops`,
+  `bpchar_pattern_ops`입니다. 분할 표에서는 부모 표의 인덱스를 보며, 이 인덱스는 모든 분할에 인덱스가 생겨야 유효해집니다.
+  `"Status" IN (0)`처럼 다른 형태로 매핑한 필터도 PostgreSQL이 `"Status" = 0`으로 저장하면 통과합니다.
+
+매핑에 스키마가 없으면 EF Core가 쓰는 표, 곧 사용자의 `search_path`에서 처음 찾은 그 이름의 표를 확인합니다. 확인은
+context의 실행 전략 안에서 돌므로 `EnableRetryOnFailure`가 확인도 재시도합니다.
+
+| `Problem` | 원인 | 조치 |
+|---|---|---|
+| `UnsupportedConfiguration` | 열이 `citext`나 다른 형식이거나 매핑보다 짧음, 열·도메인·인덱스 키에 비결정 콜레이션이 있음, 인덱스가 없거나 고유가 아니거나 유효하지 않음(예: 실패한 `CREATE INDEX CONCURRENTLY`), B-tree가 아니거나 식 인덱스이거나 다른 열·필터·연산자 클래스를 씀, 표가 view·materialized view·foreign table임, `AddEmailOtp` 뒤에 매핑을 바꿈. 무엇이 다른지는 메시지에 있음 | 아래처럼 표를 고치세요 |
+| `PermissionDenied` | 표를 찾거나 읽지 못함: 표가 없거나, 사용자에게 그 스키마의 `USAGE`가 없거나 시스템 카탈로그를 읽을 수 없음 | 표를 만들거나 스키마에 `USAGE`를 주세요 |
+| `TransientError` | 이번 확인이 실패함(예: 시간 초과, 재시도 실행 전략의 재시도 뒤에도 실패). `IsTransient`는 이때만 `true` | 요청을 다시 시도하세요 |
+
+PostgreSQL에서는 `MigrationMissing`이 나오지 않습니다.
+
+**권한.** 표가 있는 스키마의 `USAGE`만 있으면 확인에 필요한 값을 모두 읽을 수 있습니다. 표에 대한 권한은 EF Core가 어차피
+필요로 하는 것입니다.
+
+**표 고치기.** 대소문자를 무시하려고 `citext`나 비결정 콜레이션을 썼다면 필요 없습니다. 기본 정규화가 이미 주소를
+소문자로 바꿉니다. 예:
+
+```sql
+DROP INDEX "IX_EmailOtpChallenges_Email_Purpose";
+ALTER TABLE "EmailOtpChallenges"
+    ALTER COLUMN "Email" TYPE character varying(320) COLLATE "default",
+    ALTER COLUMN "Purpose" TYPE character varying(64) COLLATE "default";
+CREATE UNIQUE INDEX "IX_EmailOtpChallenges_Email_Purpose"
+    ON "EmailOtpChallenges" ("Email", "Purpose") WHERE "Status" = 0;
+```
+
+활성 행 둘의 주소가 이제 대소문자나 이전 콜레이션이 무시하던 차이로만 다르면 인덱스 생성이 실패합니다. 먼저 오래된 쪽을
+지우거나 만료시키세요. 실패한 `CREATE INDEX CONCURRENTLY`로 유효하지 않게 남은 인덱스는 지우고 다시 만들어야 합니다.
+
+같은 요청 안에서 확인과 INSERT 사이에 바뀐 스키마는 그 요청에 반영되지 않습니다.
+
+PostgreSQL 17과 Npgsql.EntityFrameworkCore.PostgreSQL 8, 9, 10에서 시험했습니다.
