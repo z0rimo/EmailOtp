@@ -5,14 +5,16 @@ name: Compatibility
 # packed packages instead of the projects. The rows are in .github/compatibility-matrix.json; their versions are
 # pinned so that a run is reproducible. Update them in a pull request of their own.
 #
-# It runs in full on a pull request that changes the workflow or the rows, and by hand: before a release on the
-# commit to release, and when a change needs it (a database provider, EF Core dependency, migration, concurrency or
-# security contract). A run by hand can pick one group of rows. It does not run on pushes to main and is not a
-# required check.
+# It runs in full on a pull request, not a draft, that changes the workflow or the rows, and by hand: before a
+# release on the commit to release, and when a change needs it (a database provider, EF Core dependency,
+# migration, concurrency or security contract). A run by hand can pick one group of rows. It does not run on
+# pushes to main and is not a required check.
 
 on:
   pull_request:
     branches: [main]
+    # A draft gets no run; marking it ready for review runs it on its head. A run by hand works on any branch.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/compatibility.yml
       - .github/compatibility-matrix.json
@@ -40,6 +42,7 @@ env:
 jobs:
   # Picks the rows, so that rows not asked for get no job at all rather than a skipped one.
   plan:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

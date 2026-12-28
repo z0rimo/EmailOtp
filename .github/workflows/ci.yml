@@ -5,12 +5,20 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # A draft gets no run; marking it ready for review runs the checks on its head.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run. Runs on main are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-and-test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -44,6 +52,7 @@ jobs:
         run: dotnet pack -c Release --no-build -o artifacts
 
   windows:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -79,6 +88,7 @@ jobs:
         run: python .github/scripts/check-tests.py test-results/sqlite 3
 
   integration:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     services:
       sqlserver:
@@ -119,6 +129,7 @@ jobs:
         run: python3 .github/scripts/check-tests.py test-results/integration 3
 
   samples:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

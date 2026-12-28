@@ -20,7 +20,7 @@ None of them needs a database server. If you changed something under `samples/` 
 dotnet test samples/Samples.slnx
 ```
 
-[CI](.github/workflows/ci.yml) runs the unit tests on Linux and Windows, the integration tests on SQL Server, PostgreSQL and SQLite, the sample tests, and the API compatibility check. You do not need to set up SQL Server or PostgreSQL yourself.
+[CI](.github/workflows/ci.yml) runs the unit tests on Linux and Windows, the integration tests on SQL Server, PostgreSQL and SQLite, the sample tests, and the API compatibility check. You do not need to set up SQL Server or PostgreSQL yourself. CI does not run on a draft pull request: mark it ready for review to run it.
 
 ## Compatibility with 0.2.2
 
