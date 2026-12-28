@@ -12,7 +12,8 @@ EmailOtp generates a short-lived code, hands it to your email sender, and verifi
 - **Single use**: a code is consumed atomically, even when requests run in parallel.
 - **Attempt limit**: a code is locked after 5 wrong guesses by default.
 - **Hashed storage**: codes are stored as HMAC-SHA256 with a server-side secret, never as plaintext.
-- **EF Core storage**: tested on SQL Server, PostgreSQL and SQLite.
+- **EF Core storage**: tested on SQL Server, PostgreSQL and SQLite. PostgreSQL 15 to 18 are supported; see
+  [database compatibility](https://github.com/z0rimo/EmailOtp/blob/main/docs/INDEX.md#database-compatibility).
 - **Send it your way**: `RequestAsync` sends the mail for you, or [issue the code and send it from a worker](https://github.com/z0rimo/EmailOtp/blob/main/docs/usage.md#issuing-and-delivering-separately).
 
 It is **not** TOTP/HOTP (`Otp.NET`, Google Authenticator), and it does not create users or issue tokens. If you already
@@ -182,7 +183,8 @@ independent codes per purpose — `"login"`, `"email-change"`, `"password-reset"
 
 ## Upgrading
 
-- **From 0.2.2:** on SQL Server, 0.3.0 needs a migration: `Email` and `Purpose` use a binary collation.
+- **From 0.2.2:** on SQL Server, 0.3.0 needs a migration: `Email` and `Purpose` use a binary collation. To update
+  first and migrate later, choose `DatabaseCollation`: it needs no migration but protects less.
 - **From 0.2.1:** 0.2.2 fixes bugs. No migration is needed and the API is unchanged.
 - **From 0.2.0 or earlier:** 0.2.1 fixed security problems. **Update every instance and don't roll back**; no
   migration is needed.

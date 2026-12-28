@@ -6,7 +6,9 @@
   **SQL Server 2022** (with `READ_COMMITTED_SNAPSHOT` off and on), **PostgreSQL 17** (with the index filter shown
   below, passed explicitly) and **SQLite**. They cover one-time use, replacement by a newer code, the attempt limit, and parallel
   requests and verifications. A release can only be published from a commit that passed them.
-  **Other databases and versions are untested**: they may work, but that is unverified.
+  The compatibility workflow also tests PostgreSQL 13 to 18; PostgreSQL 15 to 18 are
+  [supported](INDEX.md#database-compatibility). **Other databases and versions are untested**: they may work, but that
+  is unverified.
 - **Retrying execution strategies** such as `EnableRetryOnFailure` work (tested on SQL Server and PostgreSQL). After
   a transient fault only the database step that follows the mail is repeated, so the mail is not sent again. Don't
   wrap `RequestAsync` in your own `CreateExecutionStrategy().ExecuteAsync(...)`: that repeats the whole call,
@@ -184,4 +186,5 @@ collation ignored; delete or expire the older one first. An index left not valid
 
 A schema change made between the check and the insert of the same request is not seen by that request.
 
-Tested with PostgreSQL 17 and Npgsql.EntityFrameworkCore.PostgreSQL 8, 9 and 10.
+Supported on PostgreSQL 15 to 18; tested on PostgreSQL 13 to 18 with Npgsql.EntityFrameworkCore.PostgreSQL 8, 9 and
+10. See [PostgreSQL support](INDEX.md#database-compatibility): 13 and 14 pass the tests but are not supported.

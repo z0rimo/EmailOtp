@@ -41,6 +41,11 @@ CI on the `main` branch runs the [integration tests](../tests/EmailOtp.Integrati
 | PostgreSQL | 17, with the [PostgreSQL index filter](providers.md) passed explicitly |
 | SQLite | The version bundled with the test project |
 
+**PostgreSQL support.** EmailOtp supports PostgreSQL 15, 16, 17 and 18. The compatibility workflow also runs the
+PostgreSQL tests on PostgreSQL 13 to 18 with Npgsql.EntityFrameworkCore.PostgreSQL 8, 9 and 10. PostgreSQL 13 and 14
+pass these tests, but PostgreSQL no longer supports them, so EmailOtp does not support them either; don't use them for
+new applications. The supported versions are updated along with the PostgreSQL support policy.
+
 Other databases and versions are not tested. [Retrying execution strategies](providers.md) such as `EnableRetryOnFailure` work from version 0.2.1.
 
 ## Security
