@@ -121,6 +121,38 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
         Assert.Equal("0", await database.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges"));
     }
 
+    /// <summary>
+    /// SQL Server stores a filter as written. In a case-insensitive database <c>[status]</c> is the Status column and
+    /// the index passes; in a case-sensitive one it can be another column, and the index stops the request.
+    /// </summary>
+    [Theory]
+    [InlineData("SQL_Latin1_General_CP1_CI_AS", true)]
+    [InlineData("Latin1_General_100_CS_AS", false)]
+    public async Task A_filter_on_status_in_lower_case_follows_the_database_collation(string collation, bool accepted)
+    {
+        await using var database = await SqlServerDatabase.CreateAsync(new SqlServerSettings(Collation: collation));
+        // A separate batch: SQL Server resolves the names of a batch before running it.
+        if (!accepted)
+            await ExecuteAsync(database, "ALTER TABLE EmailOtpChallenges ADD [status] int NOT NULL DEFAULT 0");
+        await ExecuteAsync(database,
+            "DROP INDEX IX_EmailOtpChallenges_Email_Purpose ON EmailOtpChallenges; " +
+            "CREATE UNIQUE INDEX IX_EmailOtpChallenges_Email_Purpose ON EmailOtpChallenges (Email, Purpose) WHERE [status] = 0");
+        output.WriteLine($"{collation}: filter_definition {await database.ScalarAsync(
+            "SELECT filter_definition FROM sys.indexes WHERE name = N'IX_EmailOtpChallenges_Email_Purpose'")}");
+
+        await using var app = new App<BinaryContext>(database.ConnectionString);
+        if (accepted)
+        {
+            await AssertIssuesAsync(app, "user@example.com");
+            return;
+        }
+        var ex = await Assert.ThrowsAsync<EmailOtpSchemaException>(() => app.RequestAsync("user@example.com"));
+        Assert.Equal(EmailOtpSchemaProblem.UnsupportedConfiguration, ex.Problem);
+        Assert.Contains("with the mapped filter", ex.Message);
+        Assert.Equal(0, app.MailCount);
+        Assert.Equal("0", await database.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges"));
+    }
+
     [Fact]
     public async Task A_check_that_times_out_is_transient()
     {

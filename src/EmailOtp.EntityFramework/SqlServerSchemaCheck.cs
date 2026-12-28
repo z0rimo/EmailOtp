@@ -210,7 +210,10 @@ internal static class SqlServerSchemaCheck
         if (expected.ModelProblem is { } modelProblem)
             return Unsupported(table, modelProblem);
 
-        // SQL Server matched the names with the database collation; compare them the same way, ignoring case.
+        // SQL Server matches names with the database collation, and stores a filter as it was written: in a database
+        // that tells names apart by case, [status] can be another column than [Status].
+        var names = NameComparison(found.DatabaseCollation);
+        bool SameName(string found, string expected) => string.Equals(found, expected, names);
         var email = found.Columns.FirstOrDefault(c => SameName(c.Name, expected.Email));
         var purpose = found.Columns.FirstOrDefault(c => SameName(c.Name, expected.Purpose));
         // A column that is not listed may only be hidden (permissions granted on single columns): not assumed missing.
@@ -229,7 +232,7 @@ internal static class SqlServerSchemaCheck
         // A disabled index does not enforce uniqueness; a hypothetical one does not exist.
         if (!found.IndexFound || !found.IsUnique || !found.HasFilter || found.IsDisabled || found.IsHypothetical
             || found.IndexKeys.Count != 2 || !SameName(found.IndexKeys[0], expected.Email) || !SameName(found.IndexKeys[1], expected.Purpose)
-            || (filterReadable && !FilterMatches(found.Filter!, expected.Filter, expected.ActiveCondition, StringComparison.OrdinalIgnoreCase)))
+            || (filterReadable && !FilterMatches(found.Filter!, expected.Filter, expected.ActiveCondition, names)))
             return Unsupported(table,
                 $"the index {expected.Index} is missing or is not the unique index on ({expected.Email}, {expected.Purpose}) " +
                 "with the mapped filter, or it is disabled");
@@ -271,7 +274,23 @@ internal static class SqlServerSchemaCheck
             $"No code was issued: the structure of table {table} could not be read. The database user may lack " +
             $"permission to see it, or the table does not exist. See {HelpLink}.");
 
-    private static bool SameName(string found, string expected) => string.Equals(found, expected, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// How names compare in a database with <paramref name="collation"/>: ignoring case only for a case-insensitive
+    /// collation (<c>_CI</c>, not binary). Turkish and Azeri collations are compared exactly too, since they do not
+    /// treat <c>i</c> and <c>I</c> as the same letter; so is a collation that could not be read. A contained database
+    /// (<c>CONTAINMENT = PARTIAL</c>) resolves names with a fixed case-insensitive catalog collation instead; with a
+    /// case-sensitive database collation the comparison here is then stricter than SQL Server's, which only stops requests.
+    /// </summary>
+    internal static StringComparison NameComparison(string? collation)
+    {
+        if (collation is null || collation.StartsWith("Turkish", StringComparison.OrdinalIgnoreCase)
+            || collation.StartsWith("Azeri", StringComparison.OrdinalIgnoreCase))
+            return StringComparison.Ordinal;
+        var parts = collation.Split('_');
+        return parts.Contains("CI") && !parts.Any(p => p is "BIN" or "BIN2")
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+    }
 
     private static EmailOtpSchemaException Unsupported(string table, string reason)
         => new(
@@ -283,11 +302,12 @@ internal static class SqlServerSchemaCheck
     /// (Status equal to the active value): the only rows the index must keep unique are the active ones. The database
     /// stores a filter in its own form (SQL Server writes <c>[Status] IN (0)</c> as <c>([Status]=(0))</c>, PostgreSQL
     /// <c>"Status" IN (0)</c> as <c>("Status" = 0)</c>), so a mapped filter written another way is accepted when the
-    /// stored form is that condition and nothing else. Column names in that form are compared with
-    /// <paramref name="names"/>: PostgreSQL tells quoted names apart by case, SQL Server matches them as its collation does.
+    /// stored form is that condition and nothing else. Both comparisons ignore quoting, brackets, parentheses and spaces,
+    /// and compare the rest with <paramref name="names"/>: PostgreSQL tells quoted names apart by case, so
+    /// <c>status</c> is another column than <c>"Status"</c>; SQL Server matches names as its collation does.
     /// </summary>
     internal static bool FilterMatches(string stored, string? mapped, string? activeCondition, StringComparison names)
-        => NormalizeFilter(stored) == NormalizeFilter(mapped)
+        => (mapped is not null && string.Equals(Strip(stored), Strip(mapped), names))
            || (activeCondition is not null && string.Equals(Strip(stored), Strip(activeCondition), names));
 
     /// <summary>
@@ -306,13 +326,6 @@ internal static class SqlServerSchemaCheck
 
     private static string Strip(string filter)
         => new(filter.Where(c => !char.IsWhiteSpace(c) && c is not ('[' or ']' or '(' or ')' or '"')).ToArray());
-
-    /// <summary>SQL Server stores <c>[Status] = 0</c> as <c>([Status]=(0))</c>; compare without quoting, brackets and spaces.</summary>
-    internal static string? NormalizeFilter(string? filter)
-        => filter is null
-            ? null
-            : new string(filter.Where(c => !char.IsWhiteSpace(c) && c is not ('[' or ']' or '(' or ')' or '"')).ToArray())
-                .ToLowerInvariant();
 
     private static string? NullableString(DbDataReader reader, int ordinal)
         => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);

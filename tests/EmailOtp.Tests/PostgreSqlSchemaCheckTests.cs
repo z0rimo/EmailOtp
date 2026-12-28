@@ -139,6 +139,7 @@ public class PostgreSqlSchemaCheckTests
     [InlineData("\"Status\" IN (0)", "((\"Status\" = 0) OR (\"Status\" = 1))", false)]
     [InlineData("\"Status\" IN (0)", "(\"AttemptCount\" = 0)", false)]
     [InlineData("\"Status\" IN (0)", "(status = 0)", false)] // another column: PostgreSQL names are case-sensitive
+    [InlineData("\"Status\" = 0", "(status = 0)", false)] // also against the mapped filter itself
     public void A_filter_is_accepted_as_mapped_or_as_the_stored_form_of_the_active_status(string mapped, string stored, bool accepted)
     {
         var found = Table() with { Index = Table().Index! with { Predicate = stored } };

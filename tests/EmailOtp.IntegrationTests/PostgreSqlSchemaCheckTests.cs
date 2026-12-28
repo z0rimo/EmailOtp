@@ -80,6 +80,7 @@ public class PostgreSqlSchemaCheckTests(ITestOutputHelper output)
         { "index not unique", EmailOtpSchemaProblem.UnsupportedConfiguration, "is missing or is not a valid unique B-tree index" },
         { "expression index", EmailOtpSchemaProblem.UnsupportedConfiguration, "is missing or is not a valid unique B-tree index" },
         { "three keys", EmailOtpSchemaProblem.UnsupportedConfiguration, "is missing or is not a valid unique B-tree index" },
+        { "filter on a lowercase status column", EmailOtpSchemaProblem.UnsupportedConfiguration, "is missing or is not a valid unique B-tree index" },
         { "view", EmailOtpSchemaProblem.UnsupportedConfiguration, "it is not a table" },
         { "no table", EmailOtpSchemaProblem.PermissionDenied, "could not be found or read" },
     };
@@ -432,6 +433,9 @@ public class PostgreSqlSchemaCheckTests(ITestOutputHelper output)
         "index not unique" => ExecuteAsync(database, RecreateIndex(Columns, unique: "")),
         "expression index" => ExecuteAsync(database, RecreateIndex("lower(\"Email\"), \"Purpose\"")),
         "three keys" => ExecuteAsync(database, RecreateIndex(Columns + ", \"Id\"")),
+        // Another column, named like Status but in lower case: the index does not keep the active rows unique.
+        "filter on a lowercase status column" => ExecuteAsync(database,
+            $"ALTER TABLE {Table} ADD COLUMN status integer NOT NULL DEFAULT 0; " + RecreateIndex(Columns, filter: "WHERE status = 0")),
         "view" => ExecuteAsync(database,
             $"ALTER TABLE {Table} RENAME TO \"EmailOtpChallengesData\"; CREATE VIEW {Table} AS SELECT * FROM \"EmailOtpChallengesData\""),
         "no table" => ExecuteAsync(database, $"DROP TABLE {Table}"),
