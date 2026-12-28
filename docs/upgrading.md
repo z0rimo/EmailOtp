@@ -20,7 +20,7 @@ for this change.
   EmailOtp does not set one.
 - The index is created twice. On a large table, delete expired codes first with `PurgeExpiredAsync`.
 - Rolling back the migration can fail if, by then, two active codes differ only in case. The data is kept.
-- If you call `Database.Migrate()` at startup, EF Core 9 and later stop it until the migration is added:
+- If you call `Database.Migrate()` at startup, on EF Core 9 and later it throws until you add the migration:
 
   ```text
   System.InvalidOperationException: An error was generated for warning 'Microsoft.EntityFrameworkCore.Migrations.PendingModelChangesWarning': The model for context 'AppDbContext' has pending changes. Add a new migration before updating the database. See https://aka.ms/efcore-docs-pending-changes. This exception can be suppressed or logged by passing event ID 'RelationalEventId.PendingModelChangesWarning' to the 'ConfigureWarnings' method in 'DbContext.OnConfiguring' or 'AddDbContext'.
@@ -33,7 +33,7 @@ With `DatabaseCollation`, the model does not change, so there is no migration to
 **On PostgreSQL, no migration is needed** if you passed the index filter `"Status" = 0` to `AddEmailOtp`, as the
 0.2.x documentation said. If you did not and fixed the generated migration by hand, the next `dotnet ef migrations add`
 drops the index `IX_EmailOtpChallenges_Email_Purpose` and creates it again with the filter that 0.3.0 chooses; apply
-it. Either way, requests now stop with `EmailOtpSchemaException`
+it. Until you add it, `Database.Migrate()` stops with the same warning as on SQL Server. Either way, requests now stop with `EmailOtpSchemaException`
 (`UnsupportedConfiguration`) if `Email` or `Purpose` uses `citext` or a nondeterministic collation, or if the unique
 index is not a plain, valid B-tree index. A table created by EmailOtp passes. See
 [schema check on PostgreSQL](providers.md#schema-check-on-postgresql) for what is checked and how to change such a table.

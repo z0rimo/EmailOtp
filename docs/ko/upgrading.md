@@ -30,7 +30,8 @@
 
 **PostgreSQL은** 0.2.x 문서대로 `AddEmailOtp`에 인덱스 필터 `"Status" = 0`을 넘겼다면 **마이그레이션이 필요 없습니다.**
 넘기지 않고 생성된 마이그레이션을 손으로 고쳤다면, 다음 `dotnet ef migrations add`가 인덱스
-`IX_EmailOtpChallenges_Email_Purpose`를 지우고 0.3.0이 고르는 필터로 다시 만듭니다. 그것을 적용하세요. 어느 경우든 `Email`이나 `Purpose`가 `citext`나 비결정 콜레이션을 쓰거나, 고유
+`IX_EmailOtpChallenges_Email_Purpose`를 지우고 0.3.0이 고르는 필터로 다시 만듭니다. 그것을 적용하세요. 추가하기 전까지는 `Database.Migrate()`가 SQL Server와 같은
+경고로 멈춥니다. 어느 경우든 `Email`이나 `Purpose`가 `citext`나 비결정 콜레이션을 쓰거나, 고유
 인덱스가 평범하고 유효한 B-tree 인덱스가 아니면, 이제 요청이 `EmailOtpSchemaException`(`UnsupportedConfiguration`)으로
 멈춥니다. EmailOtp가 만든 표는 통과합니다. 무엇을 확인하는지와 그런 표를 고치는 방법은
 [PostgreSQL의 스키마 확인](providers.md#postgresql의-스키마-확인)을 보세요.
