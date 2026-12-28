@@ -18,16 +18,34 @@
 - 생성된 마이그레이션은 `Email`이나 `Purpose`에 DB에서 직접 붙인 기본값을 지웁니다. EmailOtp는 기본값을 두지 않습니다.
 - 인덱스를 두 번 만듭니다. 표가 크면 먼저 `PurgeExpiredAsync`로 만료된 코드를 지우세요.
 - 그사이 대소문자만 다른 active 코드가 두 개 생겼으면 마이그레이션 되돌리기가 실패할 수 있습니다. 데이터는 보존됩니다.
+- 시작할 때 `Database.Migrate()`를 부른다면, EF Core 9 이상은 마이그레이션을 추가할 때까지 이를 멈춥니다:
 
-**PostgreSQL은 마이그레이션이 필요 없습니다.** 다만 `Email`이나 `Purpose`가 `citext`나 비결정 콜레이션을 쓰거나, 고유
+  ```text
+  System.InvalidOperationException: An error was generated for warning 'Microsoft.EntityFrameworkCore.Migrations.PendingModelChangesWarning': The model for context 'AppDbContext' has pending changes. Add a new migration before updating the database. See https://aka.ms/efcore-docs-pending-changes. This exception can be suppressed or logged by passing event ID 'RelationalEventId.PendingModelChangesWarning' to the 'ConfigureWarnings' method in 'DbContext.OnConfiguring' or 'AddDbContext'.
+  ```
+
+  메시지에는 여러분의 context 이름이 나옵니다. 마이그레이션을 추가하세요. 경고를 끄지 마세요.
+
+`DatabaseCollation`을 고르면 모델이 바뀌지 않으므로 추가할 마이그레이션이 없습니다.
+
+**PostgreSQL은** 0.2.x 문서대로 `AddEmailOtp`에 인덱스 필터 `"Status" = 0`을 넘겼다면 **마이그레이션이 필요 없습니다.**
+넘기지 않고 생성된 마이그레이션을 손으로 고쳤다면, 다음 `dotnet ef migrations add`가 인덱스
+`IX_EmailOtpChallenges_Email_Purpose`를 지우고 0.3.0이 고르는 필터로 다시 만듭니다. 그것을 적용하세요. 어느 경우든 `Email`이나 `Purpose`가 `citext`나 비결정 콜레이션을 쓰거나, 고유
 인덱스가 평범하고 유효한 B-tree 인덱스가 아니면, 이제 요청이 `EmailOtpSchemaException`(`UnsupportedConfiguration`)으로
 멈춥니다. EmailOtp가 만든 표는 통과합니다. 무엇을 확인하는지와 그런 표를 고치는 방법은
 [PostgreSQL의 스키마 확인](providers.md#postgresql의-스키마-확인)을 보세요.
+
+**SQLite는 바뀌는 것이 없습니다.**
 
 **직접 만든 `IEmailOtpEmailNormalizer`를 쓴다면:** 앞이나 뒤에 공백이 있는 이메일을 돌려주면 이제 요청과 검증 모두
 아무것도 저장하거나 보내기 전에 `ArgumentException`으로 거부합니다. 정규화기에서 Trim하거나 예외를 처리하세요. 업그레이드
 전에 그런 주소로 요청한 코드는 더는 검증할 수 없고, 평소처럼 만료되어 `PurgeExpiredAsync`가 지웁니다. 저장된 행은 바꾸지
 않습니다. 기본 정규화기를 쓰면 바뀌는 것이 없습니다.
+
+**직접 켜는 새 기능**은 업그레이드할 때 할 일이 없습니다. [`IEmailOtpIssuer`](usage.md#발급과-발송-나누기)로 메일을 직접
+보내는 기능과 [해시 형식과 비밀 교체](usage.md#해시-형식과-비밀-교체)입니다. 직접 만든 `IEmailOtpHasher`나
+`IEmailOtpHashMatchingStore`를 구현하지 않은 직접 만든 store와 함께 `HashFormat = V2`나 `PreviousSecrets`를 켜면, 첫
+호출부터 `RequestAsync`, `VerifyAsync`, `IssueAsync`가 `InvalidOperationException`을 던지고 아무것도 저장하지 않습니다.
 
 ## 0.2.1에서
 

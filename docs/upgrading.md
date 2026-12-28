@@ -20,17 +20,38 @@ for this change.
   EmailOtp does not set one.
 - The index is created twice. On a large table, delete expired codes first with `PurgeExpiredAsync`.
 - Rolling back the migration can fail if, by then, two active codes differ only in case. The data is kept.
+- If you call `Database.Migrate()` at startup, EF Core 9 and later stop it until the migration is added:
 
-**On PostgreSQL, no migration is needed**, but requests now stop with `EmailOtpSchemaException`
+  ```text
+  System.InvalidOperationException: An error was generated for warning 'Microsoft.EntityFrameworkCore.Migrations.PendingModelChangesWarning': The model for context 'AppDbContext' has pending changes. Add a new migration before updating the database. See https://aka.ms/efcore-docs-pending-changes. This exception can be suppressed or logged by passing event ID 'RelationalEventId.PendingModelChangesWarning' to the 'ConfigureWarnings' method in 'DbContext.OnConfiguring' or 'AddDbContext'.
+  ```
+
+  The message names your context. Add the migration. Don't turn the warning off.
+
+With `DatabaseCollation`, the model does not change, so there is no migration to add.
+
+**On PostgreSQL, no migration is needed** if you passed the index filter `"Status" = 0` to `AddEmailOtp`, as the
+0.2.x documentation said. If you did not and fixed the generated migration by hand, the next `dotnet ef migrations add`
+drops the index `IX_EmailOtpChallenges_Email_Purpose` and creates it again with the filter that 0.3.0 chooses; apply
+it. Either way, requests now stop with `EmailOtpSchemaException`
 (`UnsupportedConfiguration`) if `Email` or `Purpose` uses `citext` or a nondeterministic collation, or if the unique
 index is not a plain, valid B-tree index. A table created by EmailOtp passes. See
 [schema check on PostgreSQL](providers.md#schema-check-on-postgresql) for what is checked and how to change such a table.
+
+**On SQLite, nothing changes.**
 
 **If you use your own `IEmailOtpEmailNormalizer`:** an email it returns with white space at the start or end is now
 rejected with `ArgumentException` for requests and verifications, before anything is stored or sent. Trim in your
 normalizer, or handle the exception. A code requested before the upgrade for such an address can no longer be
 verified; it expires as usual and `PurgeExpiredAsync` removes it. Stored rows are not changed. With the default
 normalizer nothing changes.
+
+**New features that you turn on yourself** need nothing when you upgrade: sending the mail yourself with
+[`IEmailOtpIssuer`](usage.md#issuing-and-delivering-separately), and the
+[hash format and secret rotation](usage.md#hash-format-and-secret-rotation). If you turn on `HashFormat = V2` or
+`PreviousSecrets` with your own `IEmailOtpHasher`, or with your own store that does not implement
+`IEmailOtpHashMatchingStore`, `RequestAsync`, `VerifyAsync` and `IssueAsync` throw `InvalidOperationException` from
+the first call, and nothing is stored.
 
 ## From 0.2.1
 
