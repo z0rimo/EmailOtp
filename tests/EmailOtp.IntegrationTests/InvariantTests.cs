@@ -146,6 +146,36 @@ public abstract class InvariantTests(ITestOutputHelper output) : IAsyncLifetime
         return $"\"{context.Model.GetEntityTypes().Single().GetTableName()}\"";
     }
 
+#if !PACKAGE_BASELINE
+    [Fact]
+    public async Task The_store_refuses_an_empty_id_before_anything_is_saved()
+    {
+        await using var app = _database.CreateApp();
+        var now = DateTimeOffset.UtcNow;
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => app.CreatePendingAsync(
+            new EmailOtpPendingChallenge(Guid.Empty, Email, EmailOtpPurposes.Login, [1, 2, 3], now.AddMinutes(10), now)));
+
+        Assert.Equal("challenge", ex.ParamName);
+        Assert.Equal("0", await _database.ScalarAsync($"SELECT COUNT(*) FROM {Table()}"));
+        Assert.Equal(0, app.Outbox.Count);
+    }
+#endif
+
+    [Fact]
+    public async Task The_store_saves_the_id_it_is_given()
+    {
+        await using var app = _database.CreateApp();
+        var id = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+
+        await app.CreatePendingAsync(
+            new EmailOtpPendingChallenge(id, Email, EmailOtpPurposes.Login, [1, 2, 3], now.AddMinutes(10), now));
+
+        // No value generator replaced it: the row has exactly this id.
+        Assert.Equal(id, Guid.Parse((await _database.ScalarAsync($"SELECT \"Id\" FROM {Table()}"))!));
+    }
+
     /// <summary>Null when the library reports a concurrency conflict.</summary>
     private static async Task<T?> OrConflict<T>(Func<Task<T>> action) where T : class
     {

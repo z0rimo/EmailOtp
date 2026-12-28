@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 
 namespace EmailOtp;
@@ -9,6 +10,26 @@ namespace EmailOtp;
 /// </summary>
 internal sealed class EmailOtpService : IEmailOtpService
 {
+    /// <summary>Fills <paramref name="bytes"/> with random bytes; tests replace it.</summary>
+    internal delegate void RandomFill(Span<byte> bytes);
+
+    /// <summary>
+    /// A challenge id of 16 bytes from the operating system's cryptographic random number generator, so an id cannot be
+    /// guessed from another one. <see cref="Guid.Empty"/> is drawn again: a store may treat it as "no id".
+    /// </summary>
+    internal static Guid NewChallengeId(RandomFill? fill = null)
+    {
+        fill ??= RandomNumberGenerator.Fill;
+        Span<byte> bytes = stackalloc byte[16];
+        while (true)
+        {
+            fill(bytes);
+            var id = new Guid(bytes);
+            if (id != Guid.Empty)
+                return id;
+        }
+    }
+
     /// <summary>Upper bound on submitted code length before hashing — guards against oversized input.</summary>
     private const int MaxCodeInputLength = 64;
 
@@ -48,7 +69,7 @@ internal sealed class EmailOtpService : IEmailOtpService
         var now = _clock.GetUtcNow();
         var code = _generator.Generate(_options.CodeLength);
 
-        var challengeId = Guid.NewGuid();
+        var challengeId = NewChallengeId();
         var pending = new EmailOtpPendingChallenge(
             id: challengeId,
             email: email,

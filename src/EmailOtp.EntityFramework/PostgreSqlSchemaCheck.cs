@@ -13,7 +13,10 @@ namespace EmailOtp.EntityFramework;
 /// (Email, Purpose) is a valid B-tree index with deterministic key collations, a built-in operator class and the mapped
 /// filter. <c>citext</c>, a nondeterministic collation or another operator class would let the database treat two
 /// different addresses as the same, so such a table stops the request with <see cref="EmailOtpSchemaException"/>
-/// before anything is saved or mailed. So does a check that could not run. On PostgreSQL every value read here is
+/// before anything is saved or mailed. So does a check that fails with a permission error
+/// (<see cref="EmailOtpSchemaProblem.PermissionDenied"/>) or a transient error
+/// (<see cref="EmailOtpSchemaProblem.TransientError"/>); any other error of the check, and cancellation, propagate
+/// unchanged, and nothing is saved or mailed then either. On PostgreSQL every value read here is
 /// visible to a user with <c>USAGE</c> on the table's schema; nothing is skipped. It runs on every request, with the
 /// application's own database user, inside the context's execution strategy; nothing is cached.
 /// </summary>

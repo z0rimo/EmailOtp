@@ -78,6 +78,11 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
     public async Task CreatePendingAsync(
         EmailOtpPendingChallenge challenge, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(challenge);
+        // An empty id would let EF Core make one up, so the row would not be the one the caller asked for.
+        if (challenge.Id == Guid.Empty)
+            throw new ArgumentException("The challenge id must not be empty.", nameof(challenge));
+
         // Before anything is saved or mailed: on SQL Server the table must have the structure the mapping expects, and
         // on PostgreSQL Email and Purpose must compare as plain strings. Each check returns at once on other providers.
         await SqlServerSchemaCheck.EnsureAsync(_db, cancellationToken);

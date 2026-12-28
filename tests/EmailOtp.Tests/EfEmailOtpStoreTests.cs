@@ -83,6 +83,63 @@ public class EfEmailOtpStoreTests : IDisposable
             RowVersion = Guid.NewGuid().ToByteArray(),
         };
 
+    // ── Challenge id ──────────────────────────────────────────────
+
+    [Fact]
+    public async Task The_row_has_the_id_the_service_made()
+    {
+        await using var ctx = NewContext();
+        var store = new IdRecordingStore(NewStore(ctx));
+        var options = Options.Create(new EmailOtpOptions { Secret = Pepper });
+        var service = new EmailOtpService(
+            options, store, new SequenceEmailOtpCodeGenerator("123456"), new HmacEmailOtpHasher(options),
+            new CapturingEmailOtpSender(), new DefaultEmailOtpEmailNormalizer(options), new TestTimeProvider(T0));
+
+        await service.RequestAsync("user@example.com");
+
+        var id = Assert.Single(store.Ids);
+        Assert.NotEqual(Guid.Empty, id);
+        Assert.Equal(EmailOtpChallengeStatus.Active, (await RowAsync(id)).Status);
+    }
+
+    [Fact]
+    public async Task An_empty_id_is_refused_before_the_schema_check_or_any_command()
+    {
+        await using var ctx = NewContext();
+        var store = NewStore(ctx);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => store.CreatePendingAsync(
+            new EmailOtpPendingChallenge(Guid.Empty, "user@example.com", EmailOtpPurposes.Login, CorrectHash, T0.AddMinutes(10), T0)));
+
+        Assert.Equal("challenge", ex.ParamName);
+        await using var check = NewContext();
+        Assert.Equal(0, await check.Set<EmailOtpChallenge>().CountAsync());
+    }
+
+    private sealed class IdRecordingStore(IEmailOtpStore inner) : IEmailOtpStore
+    {
+        public List<Guid> Ids { get; } = [];
+
+        public Task CreatePendingAsync(EmailOtpPendingChallenge challenge, CancellationToken cancellationToken = default)
+        {
+            Ids.Add(challenge.Id);
+            return inner.CreatePendingAsync(challenge, cancellationToken);
+        }
+
+        public Task<EmailOtpActivationResult> ActivateAsync(Guid challengeId, TimeSpan lifetime, CancellationToken cancellationToken = default)
+            => inner.ActivateAsync(challengeId, lifetime, cancellationToken);
+
+        public Task<EmailOtpStoreVerificationResult> VerifyAsync(
+            string email, string purpose, byte[] candidateHash, int maxAttempts, CancellationToken cancellationToken = default)
+            => inner.VerifyAsync(email, purpose, candidateHash, maxAttempts, cancellationToken);
+
+        public Task InvalidateAsync(Guid challengeId, EmailOtpStoreInvalidationReason reason, CancellationToken cancellationToken = default)
+            => inner.InvalidateAsync(challengeId, reason, cancellationToken);
+
+        public Task<int> PurgeExpiredAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
+            => inner.PurgeExpiredAsync(now, cancellationToken);
+    }
+
     // ── Slot isolation ────────────────────────────────────────────
 
     [Fact]
