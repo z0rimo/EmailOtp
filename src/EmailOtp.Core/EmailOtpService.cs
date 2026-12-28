@@ -35,11 +35,10 @@ internal sealed class EmailOtpService : IEmailOtpService
 
     private readonly EmailOtpOptions _options;
     private readonly IEmailOtpStore _store;
-    private readonly IEmailOtpCodeGenerator _generator;
     private readonly IEmailOtpHasher _hasher;
     private readonly IEmailOtpSender _sender;
     private readonly IEmailOtpEmailNormalizer _normalizer;
-    private readonly TimeProvider _clock;
+    private readonly EmailOtpIssuance _issuance;
 
     public EmailOtpService(
         IOptions<EmailOtpOptions> options,
@@ -52,36 +51,22 @@ internal sealed class EmailOtpService : IEmailOtpService
     {
         _options = options.Value;
         _store = store;
-        _generator = generator;
         _hasher = hasher;
         _sender = sender;
         _normalizer = normalizer;
-        _clock = clock;
+        _issuance = new EmailOtpIssuance(_options, store, generator, hasher, normalizer, clock);
     }
 
     public async Task<EmailOtpRequestResult> RequestAsync(
         string email, string purpose = EmailOtpPurposes.Login, CancellationToken cancellationToken = default)
     {
-        email = _normalizer.Normalize(email);
-        ValidateEmail(email);
-        purpose = ValidatePurpose(purpose);
-
-        var now = _clock.GetUtcNow();
-        var code = _generator.Generate(_options.CodeLength);
-
-        var challengeId = NewChallengeId();
-        var pending = new EmailOtpPendingChallenge(
-            id: challengeId,
-            email: email,
-            purpose: purpose,
-            codeHash: _hasher.Hash(code),
-            deliveryDeadline: now + _options.Expiry,
-            createdAt: now);
-
         // Crash-safe issuance: persist as pending (non-verifiable), deliver, then activate. If we crash or
         // delivery fails before activation, the previous active code is untouched and no undelivered code is
         // ever verifiable. Abandoned pending rows expire and are removed by PurgeExpired.
-        await _store.CreatePendingAsync(pending, cancellationToken);
+        var (pending, code) = await _issuance.CreatePendingAsync(email, purpose, cancellationToken);
+        var challengeId = pending.Id;
+        email = pending.Email;
+        purpose = pending.Purpose;
 
         try
         {
@@ -151,25 +136,7 @@ internal sealed class EmailOtpService : IEmailOtpService
         };
     }
 
-    private void ValidateEmail(string email)
-    {
-        if (string.IsNullOrWhiteSpace(email) || !email.Contains('@'))
-            throw new ArgumentException("Not a valid email address.", nameof(email));
-        // The result of a custom normalizer is not trimmed or changed. White space is what char.IsWhiteSpace says,
-        // the same rule string.Trim() uses, so a result of the default normalizer always passes.
-        if (char.IsWhiteSpace(email[0]) || char.IsWhiteSpace(email[^1]))
-            throw new ArgumentException("The normalized email must not start or end with white space.", nameof(email));
-        if (email.Length > _options.MaxEmailLength)
-            throw new ArgumentException($"Email exceeds the maximum length of {_options.MaxEmailLength}.", nameof(email));
-    }
+    private void ValidateEmail(string email) => _issuance.ValidateEmail(email);
 
-    private string ValidatePurpose(string purpose)
-    {
-        purpose = (purpose ?? string.Empty).Trim();
-        if (string.IsNullOrEmpty(purpose))
-            throw new ArgumentException("purpose must not be empty.", nameof(purpose));
-        if (purpose.Length > _options.MaxPurposeLength)
-            throw new ArgumentException($"purpose exceeds the maximum length of {_options.MaxPurposeLength}.", nameof(purpose));
-        return purpose;
-    }
+    private string ValidatePurpose(string purpose) => _issuance.ValidatePurpose(purpose);
 }

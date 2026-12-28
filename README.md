@@ -13,6 +13,7 @@ EmailOtp generates a short-lived code, hands it to your email sender, and verifi
 - **Attempt limit**: a code is locked after 5 wrong guesses by default.
 - **Hashed storage**: codes are stored as HMAC-SHA256 with a server-side secret, never as plaintext.
 - **EF Core storage**: tested on SQL Server, PostgreSQL and SQLite.
+- **Send it your way**: `RequestAsync` sends the mail for you, or [issue the code and send it from a worker](https://github.com/z0rimo/EmailOtp/blob/main/docs/usage.md#issuing-and-delivering-separately).
 
 It is **not** TOTP/HOTP (`Otp.NET`, Google Authenticator), and it does not create users or issue tokens. If you already
 use ASP.NET Core Identity, its email token provider may be enough; see [how they differ](https://github.com/z0rimo/EmailOtp/blob/main/docs/design.md).

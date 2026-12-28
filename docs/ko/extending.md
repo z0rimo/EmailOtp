@@ -15,7 +15,7 @@
 
 `IEmailOtpStore`에는 만료 row 정기 정리를 위한 `PurgeExpiredAsync(now)`도 있습니다. store를 직접 만든다면
 `VerifyAsync`는 이메일과 purpose를 정확히 비교해야 하고, `CreatePendingAsync`는 받은 그대로 저장할 수 없으면 예외를
-던져야 합니다.
+던져야 합니다. `IEmailOtpIssuer`는 `RequestAsync`와 같은 store 메서드를 쓰므로 store에 새로 필요한 것은 없습니다.
 
 직접 만든 `IEmailOtpEmailNormalizer`의 결과는 그대로 씁니다. EmailOtp가 Trim하거나 바꾸지 않습니다. 0.3.0부터는 결과의
 앞이나 뒤에 공백이 있으면 요청과 검증 모두 store를 부르기 전에 `ArgumentException`으로 거부합니다. 공백은

@@ -13,6 +13,7 @@ EmailOtp는 수명이 짧은 코드를 만들어 이메일 발송 코드에 넘�
 - **시도 제한**: 기본 설정에서 5번 틀리면 코드가 잠깁니다.
 - **해시 저장**: 코드는 평문이 아니라 서버 측 비밀값을 쓴 HMAC-SHA256으로 저장됩니다.
 - **EF Core 저장소**: SQL Server, PostgreSQL, SQLite에서 시험합니다.
+- **발송 방식 선택**: `RequestAsync`가 메일을 보내 주거나, [코드를 발급해 작업자에서 보낼](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/usage.md#발급과-발송-나누기) 수 있습니다.
 
 TOTP/HOTP(`Otp.NET`, Google Authenticator)가 **아니며**, 사용자 생성이나 토큰 발급은 하지 않습니다. 이미 ASP.NET Core
 Identity를 쓰고 있다면 그 이메일 토큰 제공자로 충분할 수 있습니다. [차이점](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/design.md)을 참고하세요.

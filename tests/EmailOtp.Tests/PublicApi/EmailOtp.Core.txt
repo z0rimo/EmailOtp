@@ -13,11 +13,26 @@ sealed class EmailOtp.EmailOtpActivationResult : System.IEquatable<EmailOtp.Emai
   public static System.Boolean op_Inequality(EmailOtp.EmailOtpActivationResult left, EmailOtp.EmailOtpActivationResult right)
 class EmailOtp.EmailOtpConcurrencyException : System.Exception, System.Runtime.Serialization.ISerializable
   public .ctor(System.String message)
+sealed class EmailOtp.EmailOtpDeliveryOutcome
+  public EmailOtp.EmailOtpDeliveryStatus Status { get; }
+  public System.Nullable<System.DateTimeOffset> ExpiresAt { get; }
+enum EmailOtp.EmailOtpDeliveryStatus : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
+  public const EmailOtp.EmailOtpDeliveryStatus Activated = 0
+  public const EmailOtp.EmailOtpDeliveryStatus NotActivated = 1
+sealed class EmailOtp.EmailOtpDeliveryTicket
+  public override System.String ToString()
 enum EmailOtp.EmailOtpFailureReason : System.IComparable, System.IConvertible, System.IFormattable, System.ISpanFormattable
   public const EmailOtp.EmailOtpFailureReason CodeMismatch = 2
   public const EmailOtp.EmailOtpFailureReason Expired = 1
   public const EmailOtp.EmailOtpFailureReason MaxAttemptsExceeded = 3
   public const EmailOtp.EmailOtpFailureReason NotFound = 0
+sealed class EmailOtp.EmailOtpIssuedCode
+  public EmailOtp.EmailOtpDeliveryTicket Ticket { get; }
+  public System.DateTimeOffset DeliveryDeadline { get; }
+  public System.String Email { get; }
+  public System.String Purpose { get; }
+  public System.String RevealCode()
+  public override System.String ToString()
 sealed class EmailOtp.EmailOtpOptions
   public .ctor()
   public System.Boolean NormalizeEmailToLowerInvariant { get; set; }
@@ -115,6 +130,10 @@ interface EmailOtp.IEmailOtpEmailNormalizer
   public System.String Normalize(System.String email)
 interface EmailOtp.IEmailOtpHasher
   public System.Byte[] Hash(System.String code)
+interface EmailOtp.IEmailOtpIssuer
+  public System.Threading.Tasks.Task ReportDeliveryFailedAsync(EmailOtp.EmailOtpDeliveryTicket ticket, System.Threading.CancellationToken cancellationToken = null)
+  public System.Threading.Tasks.Task<EmailOtp.EmailOtpDeliveryOutcome> ConfirmDeliveredAsync(EmailOtp.EmailOtpDeliveryTicket ticket, System.Threading.CancellationToken cancellationToken = null)
+  public System.Threading.Tasks.Task<EmailOtp.EmailOtpIssuedCode> IssueAsync(System.String email, System.String purpose = "login", System.Threading.CancellationToken cancellationToken = null)
 interface EmailOtp.IEmailOtpSender
   public System.Threading.Tasks.Task SendAsync(System.String email, System.String code, System.String purpose, System.Threading.CancellationToken cancellationToken = null)
 interface EmailOtp.IEmailOtpService

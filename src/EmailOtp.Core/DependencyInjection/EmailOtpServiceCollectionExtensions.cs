@@ -30,6 +30,9 @@ public static class EmailOtpServiceCollectionExtensions
         services.TryAddSingleton<IEmailOtpHasher, HmacEmailOtpHasher>();
         services.TryAddSingleton<IEmailOtpEmailNormalizer, DefaultEmailOtpEmailNormalizer>();
         services.TryAddScoped<IEmailOtpService, EmailOtpService>();
+        // Issuing without sending. The key is one per root provider, so a ticket works in every scope of it.
+        services.TryAddSingleton<EmailOtpDeliveryKey>();
+        services.TryAddScoped<IEmailOtpIssuer, EmailOtpIssuer>();
 
         return new EmailOtpBuilder(services);
     }
