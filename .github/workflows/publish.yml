@@ -2,6 +2,8 @@ name: Publish
 
 # Builds the packages once, tests those files, waits for approval, then publishes the same files.
 # With publish=false (the default) it stops before anything leaves the run: that is the rehearsal.
+# With check-login it only signs in to NuGet with trusted publishing, in the release environment, and stops: no
+# packages are built or pushed. Run it before a release day to see that the sign-in works.
 on:
   workflow_dispatch:
     inputs:
@@ -10,6 +12,10 @@ on:
         required: true
       publish:
         description: Publish after approval. Leave off to rehearse.
+        type: boolean
+        default: false
+      check-login:
+        description: Only sign in to NuGet in the release environment, then stop. Nothing is built or published.
         type: boolean
         default: false
 
@@ -23,8 +29,26 @@ env:
   VERSION: ${{ inputs.version }}
 
 jobs:
+  # The same sign-in step, workflow file and environment as the publish job, since the trusted publishing policy
+  # checks those. The key it gets is masked and not used; it expires on its own.
+  check-login:
+    if: inputs.check-login && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: nuget-release # the run waits here for approval
+    permissions:
+      id-token: write # NuGet trusted publishing
+    steps:
+      - name: Refuse to combine with publish
+        if: inputs.publish
+        run: |
+          echo "::error::check-login runs on its own; run again without publish"
+          exit 1
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: zorimo
+
   candidate:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.check-login
     runs-on: ubuntu-latest
     permissions:
       contents: read
