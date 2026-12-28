@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MinimalApi;
 
@@ -25,11 +26,12 @@ public sealed class OtpFlowTests : IDisposable
         _client = _app.CreateClient();
     }
 
-    private WebApplicationFactory<Program> CreateApp(string pepper) =>
+    private WebApplicationFactory<Program> CreateApp(string pepper, Action<IServiceCollection>? services = null) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(b => b
             .UseEnvironment("Production")
             .UseSetting("EMAILOTP_PEPPER", pepper)
-            .UseSetting("ConnectionStrings:App", $"Data Source={_dbPath}"));
+            .UseSetting("ConnectionStrings:App", $"Data Source={_dbPath}")
+            .ConfigureTestServices(services ?? (_ => { })));
 
     public void Dispose()
     {
@@ -97,6 +99,78 @@ public sealed class OtpFlowTests : IDisposable
         Assert.Equal(HttpStatusCode.TooManyRequests, (await RequestCode(" USER@example.com")).StatusCode);
         Assert.Equal(OtpRateLimits.CodesPerEmailPer10Minutes, Outbox.Messages.Count);
         Assert.Equal(HttpStatusCode.OK, (await RequestCode("other@example.com")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Retry_after_is_the_time_left_in_the_address_window()
+    {
+        var clock = new ManualClock();
+        using var app = CreateApp("sample-test-pepper-0123456789abcdef", s => s.AddSingleton<TimeProvider>(clock));
+        using var client = app.CreateClient();
+        Task<HttpResponseMessage> Request() => client.PostAsJsonAsync("/auth/request-code", new { email = Email });
+
+        for (var i = 0; i < OtpRateLimits.CodesPerEmailPer10Minutes; i++)
+        {
+            var allowed = await Request();
+            Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+            Assert.Null(allowed.Headers.RetryAfter);
+            clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(90.5));   // 4:30.5 after the first code
+        var refused = await Request();
+        Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(330), refused.Headers.RetryAfter?.Delta);   // 5:29.5, rounded up
+
+        clock.Advance(TimeSpan.FromSeconds(329.5));   // the window ends 10 minutes after the first code
+        Assert.Equal(HttpStatusCode.OK, (await Request()).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_address_the_normalizer_rejects_returns_400_and_is_not_counted()
+    {
+        using var app = CreateApp("sample-test-pepper-0123456789abcdef",
+            s => s.AddSingleton<IEmailOtpEmailNormalizer, RejectingNormalizer>());
+        using var client = app.CreateClient();
+
+        for (var i = 0; i <= OtpRateLimits.CodesPerEmailPer10Minutes; i++)
+            Assert.Equal(HttpStatusCode.BadRequest,
+                (await client.PostAsJsonAsync("/auth/request-code", new { email = "reject@example.com" })).StatusCode);
+
+        Assert.Empty(app.Services.GetRequiredService<Outbox>().Messages);
+    }
+
+    [Fact]
+    public void The_address_key_depends_on_the_secret_and_the_purpose_and_hides_the_address()
+    {
+        var normalizer = _app.Services.GetRequiredService<IEmailOtpEmailNormalizer>();
+        OtpRateLimits Limits(string? secret) => new(normalizer, TimeProvider.System, new ConfigurationBuilder()
+            .AddInMemoryCollection(secret is null ? [] : [new("OTP_RATE_LIMIT_SECRET", secret)]).Build());
+
+        var a = Limits("secret-a");
+        Assert.Equal(a.AddressKey(Email, "login"), Limits("secret-a").AddressKey(" USER@Example.com ", "login"));
+        Assert.NotEqual(a.AddressKey(Email, "login"), Limits("secret-b").AddressKey(Email, "login"));
+        Assert.NotEqual(a.AddressKey(Email, "login"), a.AddressKey(Email, "other"));
+        // Without a configured secret, each start makes its own.
+        Assert.NotEqual(Limits(null).AddressKey(Email, "login"), Limits(null).AddressKey(Email, "login"));
+        Assert.DoesNotContain("user", a.AddressKey(Email, "login"), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class ManualClock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
+    }
+
+    private sealed class RejectingNormalizer : IEmailOtpEmailNormalizer
+    {
+        public string Normalize(string email) =>
+            email.StartsWith("reject", StringComparison.Ordinal)
+                ? throw new ArgumentException("Rejected by the normalizer.", nameof(email))
+                : email.Trim().ToLowerInvariant();
     }
 
     [Fact]

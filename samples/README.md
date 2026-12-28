@@ -27,6 +27,24 @@ curl -i http://localhost:5080/auth/verify-code -H "Content-Type: application/jso
 
 The sample stops after the code is verified. Looking up the user and signing them in is your application's job.
 
+## Rate limits
+
+Both samples limit code requests per address (3 in 10 minutes) and calls per client address (per minute). These
+numbers are for the samples, not recommendations; size them for your application.
+
+- **Per address,** the counter is keyed by an HMAC-SHA256 of the purpose and the address as EmailOtp normalizes it
+  (`IEmailOtpEmailNormalizer` from DI). Variants of one address, such as `USER@example.com` and ` user@example.com`,
+  share a counter, and the address itself is not kept. An address the normalizer rejects gets `400` before
+  anything is counted.
+- **The HMAC secret** comes from the setting `OTP_RATE_LIMIT_SECRET`. It is separate from the EmailOtp pepper. If it
+  is not set, a random secret is made at startup. That is enough here, because the counters are in memory and start
+  again on every restart anyway. Don't put the secret in `appsettings*.json`.
+- **A refused request** gets `429` with `Retry-After`: the seconds until the window of that address ends, rounded
+  up. A window starts with the first code for the address. The per-client limit answers `429` without
+  `Retry-After`.
+- **The counters live in memory, per instance.** With several instances, use a shared store or a limit in front of
+  the application. Behind a proxy, configure forwarded headers first, or every client shares the proxy's address.
+
 ## Test
 
 ```bash

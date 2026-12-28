@@ -81,10 +81,22 @@ app.UseAuthorization();
 // The same answer whether or not the account exists, and whatever goes wrong after the lookup.
 app.MapPost("/recovery/request-code", async (
     RequestCode body, AppDbContext db, IEmailOtpService otp, OtpRateLimits limits,
-    ILogger<RequestCode> log, CancellationToken ct) =>
+    ILogger<RequestCode> log, HttpContext http, CancellationToken ct) =>
 {
-    if (!limits.TryRequestCode(body.Email))
-        return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+    // Counted before the lookup and for unknown addresses too, so the answer does not show whether the account
+    // exists. An address the normalizer rejects gets 400, whether or not an account has it.
+    string key;
+    try
+    {
+        key = limits.AddressKey(body.Email, Purposes.PasswordReset);
+    }
+    catch (ArgumentException)
+    {
+        return Results.BadRequest("Enter a valid email address.");
+    }
+
+    if (limits.TryRequestCode(key) is { } retryAfter)
+        return OtpRateLimits.TooManyRequests(http, retryAfter);
 
     var account = await Accounts.Find(db, body.Email, ct);
     if (account is null)
