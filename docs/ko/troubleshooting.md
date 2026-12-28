@@ -72,6 +72,89 @@ SQLite의 메시지이며, 다른 DB는 문구가 다릅니다. 테이블이 아
 - 운영 환경에서는 migration을 추가(`dotnet ef migrations add AddEmailOtp`)하고 적용합니다.
 - 개발 환경에서만, 빠른 시작처럼 빈 DB에 `Database.EnsureCreated()`를 쓸 수 있습니다.
 
+## 0.3.0으로 올린 뒤
+
+0.3.0부터 EmailOtp는 코드를 발급하기 전마다 SQL Server와 PostgreSQL에서 표를 확인합니다. 확인이 요청을 멈추면
+`RequestAsync`가 `EmailOtpSchemaException`을 던지고, 아무것도 저장하거나 보내지 않습니다. 앞서 발급한 코드는 계속
+검증됩니다. 예외의 `Problem`이 이유를 알려 줍니다. 아래 메시지는 표 이름이 `EmailOtpChallenges`일 때이고, 실제
+메시지에는 여러분의 표 이름이 나옵니다.
+
+### SQL Server: `still have the database collation, as in 0.2.x`
+
+```text
+No code was issued: the Email and Purpose columns of table EmailOtpChallenges still have the database collation, as in 0.2.x. Apply your application's migrations, which change them to Latin1_General_100_BIN2. See https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md#schema-check-on-sql-server.
+```
+
+`Problem`은 `MigrationMissing`입니다. 0.3.0은 SQL Server에서 마이그레이션이 필요합니다. EF Core 도구로 마이그레이션을
+추가하고 적용하세요. 순서는 [업그레이드](upgrading.md#022에서)에 있습니다. 패키지를 먼저 올리고 마이그레이션을 나중에
+하려면 [`DatabaseCollation` 비교 방식](providers.md#비교-방식)을 고르세요. 보호가 약해집니다.
+
+### SQL Server: `does not have the structure the mapping expects`
+
+```text
+No code was issued: table EmailOtpChallenges does not have the structure the mapping expects: the Email and Purpose columns already use Latin1_General_100_BIN2, but the mapping expects the database collation. Set EmailOtpModelOptions.SqlServerComparison to Binary. See https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md#schema-check-on-sql-server.
+```
+
+`Problem`은 `UnsupportedConfiguration`입니다. 콜론 뒤의 글이 무엇이 다른지 알려 줍니다. 이 예에서는 마이그레이션은
+적용됐는데 앱이 아직 `DatabaseCollation`을 고르고 있습니다. 그 옵션을 지우세요. 자주 보이는 다른 경우:
+
+```text
+No code was issued: table EmailOtpChallenges does not have the structure the mapping expects: the Email and Purpose columns use a collation other than the database collation (for example after the database collation was changed). See https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md#schema-check-on-sql-server.
+```
+
+앱이 `DatabaseCollation`을 쓰는 동안 DB 콜레이션이 바뀌었습니다.
+[DB 콜레이션이 바뀌면](providers.md#비교-방식)을 보세요. 그 밖의 경우에는 표를 매핑에 맞추거나, 표에 맞는
+비교 방식을 고르세요. [SQL Server의 스키마 확인](providers.md#sql-server의-스키마-확인)를 보세요.
+
+### SQL Server: `could not be read`
+
+```text
+No code was issued: the structure of table EmailOtpChallenges could not be read. The database user may lack permission to see it, or the table does not exist. See https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md#schema-check-on-sql-server.
+```
+
+`Problem`은 `PermissionDenied`입니다. 먼저 앱이 연결하는 DB에 표가 있는지 확인하세요. 그다음 앱의
+데이터베이스 사용자 권한을 확인하세요. 표를 쓰는 권한이면 충분합니다.
+[SQL Server의 스키마 확인](providers.md#sql-server의-스키마-확인)를 보세요.
+
+### PostgreSQL: `does not compare Email and Purpose as plain strings`
+
+```text
+No code was issued: table EmailOtpChallenges does not compare Email and Purpose as plain strings: the column Email is not varchar or text (for example citext). See https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md#schema-check-on-postgresql.
+```
+
+`Problem`은 `UnsupportedConfiguration`입니다. 열이 `citext`이거나, 열·도메인·인덱스 키에 비결정적(nondeterministic)
+콜레이션이 있거나, 인덱스가 EmailOtp가 매핑한 것과 다릅니다. 콜론 뒤의 글이 어느 쪽인지 알려 줍니다. 대소문자를
+무시하려고 `citext`를 쓸 필요는 없습니다. 기본 정규화기가 이미 주소를 소문자로 바꿉니다. 표를 바꾸는 방법은
+[PostgreSQL의 스키마 확인](providers.md#postgresql의-스키마-확인)에 있습니다.
+
+### PostgreSQL: `could not be found or read`
+
+```text
+No code was issued: the structure of table EmailOtpChallenges could not be found or read. The table may not exist, or the database user may lack permission to see it (USAGE on its schema). See https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md#schema-check-on-postgresql.
+```
+
+`Problem`은 `PermissionDenied`입니다. 표를 만들거나, 앱의 DB 사용자에게 그 스키마의 `USAGE`를 주세요.
+
+### `could not be checked this time`
+
+```text
+No code was issued: the structure of table EmailOtpChallenges could not be checked this time. Retry the request.
+```
+
+SQL Server와 PostgreSQL 모두에서, `Problem`은 `TransientError`이고 `IsTransient`는 `true`입니다. 시간 초과 같은
+일시적인 이유로 확인이 실패했습니다. 요청을 다시 시도하세요. DB의 오류는 `InnerException`에 있고, EF Core가
+한 번 감싸 둔 경우도 있습니다.
+
+### `The normalized email must not start or end with white space`
+
+```text
+System.ArgumentException: The normalized email must not start or end with white space. (Parameter 'email')
+```
+
+직접 만든 `IEmailOtpEmailNormalizer`가 앞이나 뒤에 공백이 있는 주소를 돌려줬습니다. EmailOtp는 그 결과를
+다듬지 않습니다. 0.3.0부터는 요청과 검증 모두에서 무엇을 저장하거나 보내기 전에 그 결과를 거부합니다. 정규화기에서 공백을
+제거하세요. [업그레이드](upgrading.md#022에서)를 보세요.
+
 ## 정리
 
 ### .NET 8 + EF Core 9에서 `PurgeExpiredAsync`가 `MissingMethodException`을 던짐
