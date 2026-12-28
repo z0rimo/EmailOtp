@@ -50,3 +50,4 @@ challenge 수명주기: `PendingDelivery → Active → (Verified | Superseded |
 > **레이트 리미팅은 소비자 책임입니다.** challenge별 시도 제한은 *하나의* 코드 추측만 막을 뿐, 요청 스팸,
 > 반복적인 challenge 교체, 분산 남용, 엔드포인트 플러딩은 막지 못합니다. 공개 전에 request·verify 양쪽
 > 엔드포인트에 email·IP 및 광범위한 남용 신호 기준의 애플리케이션 레벨 throttling을 추가하세요.
+> [요청 제한](rate-limits.md)을 보세요.

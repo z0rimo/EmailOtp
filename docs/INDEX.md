@@ -2,7 +2,7 @@
 
 EmailOtp issues, stores and verifies one-time codes sent by email, for ASP.NET Core and EF Core. New here? Read [Why](design.md#why-not-aspnet-core-identity-or-your-own-code) to see whether it fits, then follow the [Quickstart](../README.md#quickstart-aspnet-core--ef-core).
 
-The [README](../README.ko.md) and the guides ([design](ko/design.md), [usage](ko/usage.md), [providers](ko/providers.md), [extending](ko/extending.md), [upgrading](ko/upgrading.md), [troubleshooting](ko/troubleshooting.md)) are also available in Korean.
+The [README](../README.ko.md) and the guides ([design](ko/design.md), [usage](ko/usage.md), [providers](ko/providers.md), [extending](ko/extending.md), [upgrading](ko/upgrading.md), [troubleshooting](ko/troubleshooting.md), [rate limits](ko/rate-limits.md)) are also available in Korean.
 
 ## Use the library
 
@@ -16,6 +16,7 @@ The [README](../README.ko.md) and the guides ([design](ko/design.md), [usage](ko
 | Entity Framework integration | [Quickstart](../README.md#quickstart-aspnet-core--ef-core) for the mapping, [Providers & storage notes](providers.md) for indexes, concurrency and cleanup |
 | Transactions | [Transactions](usage.md#transactions): where to call EmailOtp when you use your own |
 | Sending the mail yourself | [Issuing and delivering separately](usage.md#issuing-and-delivering-separately): issue a code, send it from a worker, then confirm or report |
+| Rate limits | [Rate limits](rate-limits.md): what to limit, keys that hide the address, `Retry-After`, bounded counters, several instances |
 | Usage examples | [Samples](../samples/README.md): a minimal API with SQLite and rate limits, and a [password reset](../samples/AccountRecovery/README.md) that keeps accounts private |
 | Extending | [Extensibility](extending.md): replace the store, sender, hasher, code generator or normalizer |
 

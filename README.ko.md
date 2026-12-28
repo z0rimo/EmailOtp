@@ -132,7 +132,7 @@ EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
 ## 운영에 쓰기 전에
 
 - **요청 제한을 추가하세요.** 두 엔드포인트 모두에 이메일, IP 등 여러 기준으로 겁니다. 시도 제한은 코드 하나만 보호할 뿐,
-  요청 스팸은 막지 못합니다.
+  요청 스팸은 막지 못합니다. [요청 제한](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/rate-limits.md)을 보세요.
 - **롤백될 수 있는 트랜잭션 안에서 `VerifyAsync`를 호출하지 마세요.** 롤백하면 이미 쓴 코드가 다시 동작하고 오답 기록이
   사라집니다. `RequestAsync`도 직접 연 트랜잭션 안에서 호출하지 마세요.
   [트랜잭션](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/usage.md#트랜잭션)을 참고하세요.
