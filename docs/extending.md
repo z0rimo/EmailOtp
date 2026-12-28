@@ -17,6 +17,7 @@ of the interface (a later registration wins).
 `IEmailOtpStore` also exposes `PurgeExpiredAsync(now)` for periodic cleanup of expired rows. If you write your own
 store, `VerifyAsync` must compare email and purpose exactly, and `CreatePendingAsync` must throw if it cannot store
 them exactly as given.
+`IEmailOtpIssuer` uses the same store methods as `RequestAsync`, so a store needs nothing new for it.
 
 A custom `IEmailOtpEmailNormalizer` is used as written: EmailOtp does not trim or change its result. From 0.3.0 a
 result that starts or ends with white space is rejected with `ArgumentException`, for requests and verifications,

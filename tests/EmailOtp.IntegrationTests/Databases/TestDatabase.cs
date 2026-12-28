@@ -116,6 +116,29 @@ public sealed class EmailOtpApp : IAsyncDisposable
         await scope.ServiceProvider.GetRequiredService<IEmailOtpStore>().CreatePendingAsync(challenge);
     }
 
+#if !PACKAGE_BASELINE
+    /// <summary>Issues a code without sending it, in a scope of its own.</summary>
+    public async Task<EmailOtpIssuedCode> IssueAsync(string email)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IEmailOtpIssuer>().IssueAsync(email);
+    }
+
+    /// <summary>Confirms a delivery, in a scope of its own.</summary>
+    public async Task<EmailOtpDeliveryOutcome> ConfirmAsync(EmailOtpDeliveryTicket ticket)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IEmailOtpIssuer>().ConfirmDeliveredAsync(ticket);
+    }
+
+    /// <summary>Reports a failed delivery, in a scope of its own.</summary>
+    public async Task ReportAsync(EmailOtpDeliveryTicket ticket)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IEmailOtpIssuer>().ReportDeliveryFailedAsync(ticket);
+    }
+#endif
+
     public async Task<int> PurgeExpiredAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         await using var scope = _services.CreateAsyncScope();
