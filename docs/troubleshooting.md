@@ -75,6 +75,89 @@ This is the SQLite message; other databases word it differently. The table does 
 - in production, add a migration (`dotnet ef migrations add AddEmailOtp`) and apply it;
 - in development only, `Database.EnsureCreated()` works on an empty database, as in the Quickstart.
 
+## After upgrading to 0.3.0
+
+From 0.3.0, before each code is issued, EmailOtp checks the table on SQL Server and PostgreSQL. When the check
+stops a request, `RequestAsync` throws `EmailOtpSchemaException`, and nothing is saved or mailed. Codes issued
+earlier still verify. `Problem` on the exception says why. The messages below are for a table named
+`EmailOtpChallenges`; yours names your table.
+
+### SQL Server: `still have the database collation, as in 0.2.x`
+
+```text
+No code was issued: the Email and Purpose columns of table EmailOtpChallenges still have the database collation, as in 0.2.x. Apply your application's migrations, which change them to Latin1_General_100_BIN2. See https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md#schema-check-on-sql-server.
+```
+
+`Problem` is `MigrationMissing`. Version 0.3.0 needs a migration on SQL Server. Add one with the EF Core tools and
+apply it; [Upgrading](upgrading.md#from-022) has the steps. To update the packages first and migrate later, choose
+the [`DatabaseCollation` comparison](providers.md#comparison-modes), which protects less.
+
+### SQL Server: `does not have the structure the mapping expects`
+
+```text
+No code was issued: table EmailOtpChallenges does not have the structure the mapping expects: the Email and Purpose columns already use Latin1_General_100_BIN2, but the mapping expects the database collation. Set EmailOtpModelOptions.SqlServerComparison to Binary. See https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md#schema-check-on-sql-server.
+```
+
+`Problem` is `UnsupportedConfiguration`. The text after the colon says what differs. In this example, the
+migration was applied, but the app still chooses `DatabaseCollation`; remove that option. Another common one:
+
+```text
+No code was issued: table EmailOtpChallenges does not have the structure the mapping expects: the Email and Purpose columns use a collation other than the database collation (for example after the database collation was changed). See https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md#schema-check-on-sql-server.
+```
+
+The database collation was changed while the app uses `DatabaseCollation`. See
+[If the database collation changes](providers.md#comparison-modes). For the other cases, make the table match the
+mapping, or choose the comparison that matches the table; see [Schema check on SQL Server](providers.md#schema-check-on-sql-server).
+
+### SQL Server: `could not be read`
+
+```text
+No code was issued: the structure of table EmailOtpChallenges could not be read. The database user may lack permission to see it, or the table does not exist. See https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md#schema-check-on-sql-server.
+```
+
+`Problem` is `PermissionDenied`. Check first that the table exists in the database the app connects to. Then
+check the permissions of the app's database user; the permissions to use the table are enough. See
+[Schema check on SQL Server](providers.md#schema-check-on-sql-server).
+
+### PostgreSQL: `does not compare Email and Purpose as plain strings`
+
+```text
+No code was issued: table EmailOtpChallenges does not compare Email and Purpose as plain strings: the column Email is not varchar or text (for example citext). See https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md#schema-check-on-postgresql.
+```
+
+`Problem` is `UnsupportedConfiguration`. The column is `citext`, or a column, domain or index key has a
+nondeterministic collation, or the index is not the one EmailOtp maps. The text after the colon says which. You do
+not need `citext` to ignore case: the default normalizer already lowercases the address.
+[Schema check on PostgreSQL](providers.md#schema-check-on-postgresql) shows how to change the table.
+
+### PostgreSQL: `could not be found or read`
+
+```text
+No code was issued: the structure of table EmailOtpChallenges could not be found or read. The table may not exist, or the database user may lack permission to see it (USAGE on its schema). See https://github.com/z0rimo/EmailOtp/blob/main/docs/providers.md#schema-check-on-postgresql.
+```
+
+`Problem` is `PermissionDenied`. Create the table, or grant the app's database user `USAGE` on its schema.
+
+### `could not be checked this time`
+
+```text
+No code was issued: the structure of table EmailOtpChallenges could not be checked this time. Retry the request.
+```
+
+`Problem` is `TransientError` and `IsTransient` is `true`, on SQL Server or PostgreSQL. The check failed for a
+temporary reason, such as a timeout. Retry the request. The database's error is in `InnerException`, sometimes
+wrapped by EF Core.
+
+### `The normalized email must not start or end with white space`
+
+```text
+System.ArgumentException: The normalized email must not start or end with white space. (Parameter 'email')
+```
+
+Your own `IEmailOtpEmailNormalizer` returned an address with white space at the start or end. EmailOtp does
+not trim the result. From 0.3.0 it rejects it, for requests and verifications, before anything is stored or sent. Trim in
+your normalizer. See [Upgrading](upgrading.md#from-022).
+
 ## Cleanup
 
 ### `PurgeExpiredAsync` throws `MissingMethodException` on .NET 8 with EF Core 9
