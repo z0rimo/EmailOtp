@@ -30,9 +30,10 @@ on:
 permissions:
   contents: read
 
-# A newer run on the same branch or pull request cancels the older one, by hand or not.
+# A newer run on the same branch or pull request cancels the older one, by hand or not. Draft and ready runs
+# are kept apart, as in CI.
 concurrency:
-  group: compatibility-${{ github.ref }}
+  group: compatibility-${{ github.ref }}-${{ github.event.pull_request.draft && 'draft' || 'ready' }}
   cancel-in-progress: true
 
 env:
