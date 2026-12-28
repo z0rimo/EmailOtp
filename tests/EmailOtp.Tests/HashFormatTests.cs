@@ -94,6 +94,26 @@ public class HashFormatTests
         Assert.Equal(1, host.Store.MatcherCalls);
     }
 
+    [Theory]
+    [InlineData("default, right code", 1)]
+    [InlineData("default, wrong code", 1)]
+    [InlineData("v2", 2)]
+    [InlineData("v1 under a previous secret", 2)]
+    public async Task A_verification_computes_as_few_hmacs_as_its_row_needs(string kind, int expected)
+    {
+        var host = new Host();
+        var issue = kind == "v2" ? Host.Options(configure: o => o.HashFormat = EmailOtpHashFormat.V2) : Host.Options();
+        await host.Service(issue).RequestAsync(Email);
+        var verify = kind.Contains("previous", StringComparison.Ordinal)
+            ? Host.Options(SecretB, o => { o.SecretKeyId = 2; o.PreviousSecrets.Add(new EmailOtpPreviousSecret(1, SecretA)); })
+            : issue;
+
+        var result = await host.Service(verify).VerifyAsync(Email, kind.Contains("wrong", StringComparison.Ordinal) ? "000000" : "123456");
+
+        Assert.Equal(!kind.Contains("wrong", StringComparison.Ordinal), result.Succeeded);
+        Assert.Equal(expected, ((EmailOtpCodeHashing.Matcher)host.Store.LastMatcher!).HmacCount);
+    }
+
     [Fact]
     public async Task A_v2_hash_has_its_header_the_documented_tag_and_a_new_salt_each_time()
     {

@@ -46,8 +46,7 @@ public sealed class EmailOtpOptions
     public int SecretKeyId { get; set; } = 1;
 
     /// <summary>
-    /// Secrets that verify codes made before the last rotation, but are not used for new codes. At most
-    /// <see cref="MaxPreviousSecrets"/>; key ids must differ from each other and from <see cref="SecretKeyId"/>, and
+    /// Secrets that verify codes made before the last rotation, but are not used for new codes. At most 8; key ids must differ from each other and from <see cref="SecretKeyId"/>, and
     /// each secret follows the same rule as <see cref="Secret"/>. Keep a previous secret for twice
     /// <see cref="Expiry"/> after every instance uses the new one, then remove it; remove a leaked secret at once.
     /// Needs the built-in hasher and a store that implements <see cref="IEmailOtpHashMatchingStore"/>.
@@ -55,7 +54,7 @@ public sealed class EmailOtpOptions
     public IList<EmailOtpPreviousSecret> PreviousSecrets { get; } = new List<EmailOtpPreviousSecret>();
 
     /// <summary>The most entries <see cref="PreviousSecrets"/> may have.</summary>
-    public const int MaxPreviousSecrets = 8;
+    internal const int MaxPreviousSecrets = 8;
 
     /// <summary>Minimum pepper length in bytes. Anything shorter is a configuration error.</summary>
     internal const int MinSecretBytes = 16;

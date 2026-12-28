@@ -103,9 +103,12 @@ internal sealed class EmailOtpCodeHashing
         }
     }
 
-    private sealed class Matcher(EmailOtpCodeHashing hashing, string email, string purpose, string code)
+    internal sealed class Matcher(EmailOtpCodeHashing hashing, string email, string purpose, string code)
         : IEmailOtpCodeMatcher
     {
+        /// <summary>How many HMAC-SHA256 computations the comparisons made; tests read it.</summary>
+        internal int HmacCount { get; private set; }
+
         public bool Matches(ReadOnlySpan<byte> storedHash)
         {
             if (storedHash.Length == V1Length)
@@ -125,6 +128,7 @@ internal sealed class EmailOtpCodeHashing
                 foreach (var (_, secret) in hashing._all)
                 {
                     HMACSHA256.HashData(secret, codeBytes, candidate);
+                    HmacCount++;
                     if (CryptographicOperations.FixedTimeEquals(candidate, storedHash))
                         return true;
                 }
@@ -156,6 +160,7 @@ internal sealed class EmailOtpCodeHashing
             try
             {
                 Tag(secret, storedHash[..(2 + SaltLength)], email, purpose, code, candidate);
+                HmacCount += 2; // the derived key, then the tag
                 return CryptographicOperations.FixedTimeEquals(candidate, storedHash[(2 + SaltLength)..]);
             }
             finally

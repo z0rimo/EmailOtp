@@ -116,6 +116,9 @@ public sealed class InMemoryEmailOtpStore : IEmailOtpStore, IEmailOtpHashMatchin
     /// <summary>How many times a matcher was called; a verification calls it once.</summary>
     public int MatcherCalls { get; private set; }
 
+    /// <summary>The matcher of the last verification.</summary>
+    public IEmailOtpCodeMatcher? LastMatcher { get; private set; }
+
     public Task<EmailOtpStoreVerificationResult> VerifyAsync(
         string email, string purpose, IEmailOtpCodeMatcher matcher, int maxAttempts,
         CancellationToken cancellationToken = default)
@@ -138,6 +141,7 @@ public sealed class InMemoryEmailOtpStore : IEmailOtpStore, IEmailOtpHashMatchin
             }
 
             MatcherCalls++;
+            LastMatcher = matcher;
             if (matcher.Matches(c.CodeHash))
             {
                 c.Status = TestChallengeStatus.Verified;

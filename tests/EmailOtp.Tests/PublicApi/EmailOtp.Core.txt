@@ -48,7 +48,6 @@ sealed class EmailOtp.EmailOtpOptions
   public System.Int32 SecretKeyId { get; set; }
   public System.String Secret { get; set; }
   public System.TimeSpan Expiry { get; set; }
-  public const System.Int32 MaxPreviousSecrets = 8
 sealed class EmailOtp.EmailOtpPendingChallenge : System.IEquatable<EmailOtp.EmailOtpPendingChallenge>
   public .ctor(System.Guid id, System.String email, System.String purpose, System.Byte[] codeHash, System.DateTimeOffset deliveryDeadline, System.DateTimeOffset createdAt)
   public EmailOtp.EmailOtpPendingChallenge <Clone>$()
