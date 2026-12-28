@@ -15,8 +15,9 @@
 | `EmailOtpActivationException` | `RequestAsync` | 메일은 나갔지만 코드가 활성화되지 않음: 코드의 deadline이 지난 뒤 발송이 끝났거나, 나중에 요청한 코드가 이미 활성임. `EmailOtpConcurrencyException`을 상속함 |
 | `EmailOtpConcurrencyException` | 둘 다 | 내장 재시도 뒤에도 충돌이 남음 |
 | sender가 던진 예외 | `RequestAsync` | 발송 실패. 새 코드는 활성화되지 않음 |
+| `InvalidOperationException` | `RequestAsync`, `VerifyAsync`, `IEmailOtpIssuer.IssueAsync` | `HashFormat = V2`나 `PreviousSecrets`를 직접 만든 hasher, 또는 `IEmailOtpHashMatchingStore`를 구현하지 않은 직접 만든 store와 함께 설정함. 아무것도 저장하지 않음. 설정을 고칠 때까지 모든 요청과 검증이 실패함. [해시 형식과 비밀 교체](#해시-형식과-비밀-교체) 참고 |
 | `ArgumentException` | `IEmailOtpIssuer` | 이 service provider가 발급하지 않은 ticket이거나 provider가 dispose됨. [발급과 발송 나누기](#발급과-발송-나누기) 참고 |
-| `InvalidOperationException` | `IEmailOtpIssuer` | 같은 ticket으로 한 확인이나 보고가 아직 실행 중임. 이 호출은 아무것도 바꾸지 않음 |
+| `InvalidOperationException` | `IEmailOtpIssuer` | 같은 ticket의 다른 확인이나 보고가 아직 실행 중임. 이 호출은 아무것도 바꾸지 않음 |
 
 `RequestAsync` 전에 계정을 조회한다면, 계정이 있든 없든 응답이 같도록 이 예외들을 처리하세요.
 
@@ -97,3 +98,55 @@ ticket은 그것을 발급한 프로세스의 같은 루트 `IServiceProvider` �
 - 자동 재발송과 정확히 한 번 발송. 여기서 라이브러리는 아무것도 보내지 않으며, 메일을 몇 번 보낼지는 애플리케이션이
   정합니다. 확인 전에 같은 코드를 여러 번 보낼 수 있습니다.
 - 코드를 평문으로 저장하기. EmailOtp는 해시만 저장합니다.
+
+## 해시 형식과 비밀 교체
+
+EmailOtp는 코드를 `Secret`으로 만든 HMAC-SHA256 해시로만 저장합니다. 기본값으로는 꺼져 있는 두 설정을 쓰면 새 코드의 해시
+방식을 바꾸거나, 진행 중인 코드를 깨지 않고 비밀을 교체할 수 있습니다.
+
+```csharp
+builder.Services.AddEmailOtp(o =>
+{
+    o.Secret = builder.Configuration["EmailOtp:Secret"]!;   // 새 코드에 쓰는 비밀
+    o.SecretKeyId = 2;                                     // 그 ID, 1~255. ID는 다시 쓰지 마세요
+    o.HashFormat = EmailOtpHashFormat.V2;
+    o.PreviousSecrets.Add(new EmailOtpPreviousSecret(1, builder.Configuration["EmailOtp:PreviousSecret"]!));
+});
+```
+
+`appsettings.json`에서는 이전 비밀을 `{ "KeyId": 1, "Secret": "..." }`의 배열로 씁니다.
+
+- **`HashFormat`**: 기본값 `V1`은 0.2.x와 같은 형식입니다. `V2`는 코드마다 만든 무작위 값, 이메일, purpose까지 해시에
+  묶고 키 ID를 기록합니다. 검증은 이 값과 상관없이 두 형식을 모두 받으므로 언제든 `V1`로 되돌릴 수 있고, 진행 중인 코드도
+  계속 동작합니다.
+- **`PreviousSecrets`**: 새 코드에는 쓰지 않지만 그 비밀로 만든 코드는 계속 검증하는 비밀입니다. 최대 8개입니다. 각각
+  `Secret`과 같은 규칙(16바이트 이상)을 따르고, 키 ID는 서로 다르며 `SecretKeyId`와도 달라야 합니다.
+
+둘 다 내장 hasher와 `IEmailOtpHashMatchingStore`를 구현한 store가 필요합니다. Entity Framework Core store는 이를
+구현합니다. 직접 만든 `IEmailOtpHasher`나, 이를 구현하지 않은 직접 만든 store와 함께 쓰면 `RequestAsync`, `VerifyAsync`,
+`IssueAsync`가 `InvalidOperationException`을 던지고 아무것도 저장하지 않습니다. 설정을 고칠 때까지 로그인이 멈춥니다.
+기본값이면 직접 만든 hasher와 store는 지금처럼 동작합니다.
+
+### 켜는 순서
+
+1. 애플리케이션의 **모든** 인스턴스를 기본값 그대로 이 버전으로 올립니다. 이전 버전은 `V2` 코드를 오답으로 보고 시도를
+   깎으며, `Secret`만 압니다.
+2. `HashFormat = V2`로 바꿉니다. 새 코드는 이 형식을 쓰고, 기존 코드는 계속 동작합니다.
+3. 비밀 교체는 필요할 때 아래처럼 합니다. 2와는 상관없습니다.
+
+### 비밀 교체
+
+| | 계획된 교체 | 비밀이 유출됐거나 그럴 가능성이 있을 때 |
+|---|---|---|
+| 할 일 | 새 비밀을 새 `SecretKeyId`와 함께 `Secret`에 넣고, 이전 비밀은 이전 ID로 `PreviousSecrets`에 옮깁니다. | 유출된 비밀을 `Secret`과 `PreviousSecrets`에서 바로 뺍니다. 새 ID와 새 비밀을 씁니다. |
+| 진행 중인 코드 | 계속 동작합니다. | 유출된 비밀로 만든 코드는 오답이 됩니다. 사용자는 새 코드를 요청합니다. |
+| 이전 비밀을 뺄 때 | 모든 인스턴스가 새 설정을 쓰게 된 뒤 `Expiry`의 두 배(기본 20분)가 지나면 뺍니다. 더 오래 두지 마세요. 오래 둘수록 노출 기간이 길어집니다. `Expiry`를 바꿨다면 큰 값으로 셉니다. | — |
+
+모르는 키 ID, 뺀 비밀, 읽을 수 없는 해시로 만든 코드는 오답입니다. 시도 1회로 세며, 다른 방법으로 구분해 알려 주지
+않습니다. 새 비밀에 예전에 쓴 ID를 주지 마세요.
+
+### 되돌리기
+
+- `V2`에서 `V1`로 바꾸는 것은 안전합니다.
+- 0.2.x로 되돌리면 `V2`로 만든 코드와 0.2.x가 모르는 비밀로 만든 코드는 오답이 됩니다. 이를 피하려면 `HashFormat = V1`로
+  바꾸고 0.2.x가 쓸 비밀을 `Secret`에 둔 채 `Expiry`의 두 배만큼 기다린 뒤 되돌리세요.

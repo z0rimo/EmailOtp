@@ -158,6 +158,9 @@ EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
 | `NormalizeEmailToLowerInvariant`  | `true`       | 정규화 시 이메일 소문자 변환. |
 | `MaxEmailLength`                  | `320`        | 더 긴 이메일은 거부. 3~320. |
 | `MaxPurposeLength`                | `64`         | 더 긴 purpose는 거부. 1~64. |
+| `HashFormat`                      | `V1`         | 새 코드의 형식. [해시 형식과 비밀 교체](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/usage.md#해시-형식과-비밀-교체) 참고. |
+| `SecretKeyId`                     | `1`          | `Secret`의 ID. 1~255. |
+| `PreviousSecrets`                 | *(비어 있음)* | 이전 코드를 계속 검증하는 비밀. 최대 8개. |
 
 잘못된 설정(예: pepper 누락/길이 부족)은 `ValidateOnStart`로 startup에서 즉시 실패합니다.
 

@@ -17,6 +17,8 @@ internal sealed class EmailOtpIssuance(
 
     public IEmailOtpStore Store => store;
 
+    public EmailOtpCodeHashing Hashing { get; } = new(options);
+
     /// <summary>Stores a new pending code for the normalized email and the trimmed purpose, and returns it with the code.</summary>
     public async Task<(EmailOtpPendingChallenge Pending, string Code)> CreatePendingAsync(
         string email, string purpose, CancellationToken cancellationToken)
@@ -24,6 +26,7 @@ internal sealed class EmailOtpIssuance(
         email = normalizer.Normalize(email);
         ValidateEmail(email);
         purpose = ValidatePurpose(purpose);
+        Hashing.RequireSupport(hasher, store);
 
         var now = clock.GetUtcNow();
         var code = generator.Generate(options.CodeLength);
@@ -32,7 +35,7 @@ internal sealed class EmailOtpIssuance(
             id: EmailOtpService.NewChallengeId(),
             email: email,
             purpose: purpose,
-            codeHash: hasher.Hash(code),
+            codeHash: Hashing.IssuesV2 ? Hashing.HashV2(email, purpose, code) : hasher.Hash(code),
             deliveryDeadline: now + options.Expiry,
             createdAt: now);
 

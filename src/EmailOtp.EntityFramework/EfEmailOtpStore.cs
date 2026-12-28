@@ -59,7 +59,7 @@ namespace EmailOtp.EntityFramework;
 ///   threw while starting.
 /// - A hook that sets RowVersion back to its old value makes every change look unsaved, so no code can be issued.
 /// </summary>
-internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
+internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore, IEmailOtpHashMatchingStore
     where TContext : DbContext
 {
     private const int MaxRetries = 8;
@@ -307,15 +307,25 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
     internal static bool IsIssuedLater(EmailOtpChallenge other, EmailOtpChallenge challenge)
         => other.CreatedAt > challenge.CreatedAt;
 
-    public async Task<EmailOtpStoreVerificationResult> VerifyAsync(
+    public Task<EmailOtpStoreVerificationResult> VerifyAsync(
         string email, string purpose, byte[] candidateHash,
         int maxAttempts, CancellationToken cancellationToken = default)
+        => VerifyAsync(email, purpose, new HashMatcher(candidateHash), maxAttempts, cancellationToken);
+
+    /// <summary>
+    /// Verifies with <paramref name="matcher"/>, called once on the active row of exactly this slot in each attempt.
+    /// An attempt that conflicts writes nothing and is repeated on the row read again, so it is counted once.
+    /// </summary>
+    public async Task<EmailOtpStoreVerificationResult> VerifyAsync(
+        string email, string purpose, IEmailOtpCodeMatcher matcher,
+        int maxAttempts, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(matcher);
         for (var retry = 0; retry < MaxRetries; retry++)
         {
             try
             {
-                if (await TryVerifyAsync(email, purpose, candidateHash, maxAttempts, cancellationToken) is { } result)
+                if (await TryVerifyAsync(email, purpose, matcher, maxAttempts, cancellationToken) is { } result)
                     return result;
                 // Conflict → reload and retry; never report an uncounted attempt as a normal result.
             }
@@ -333,7 +343,8 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
 
     /// <summary>One read-and-transition attempt; null on a concurrency conflict (nothing was written).</summary>
     private async Task<EmailOtpStoreVerificationResult?> TryVerifyAsync(
-        string email, string purpose, byte[] candidateHash, int maxAttempts, CancellationToken cancellationToken)
+        string email, string purpose, IEmailOtpCodeMatcher matcher, int maxAttempts,
+        CancellationToken cancellationToken)
     {
         var c = await Set.AsTracking().FirstOrDefaultAsync(
             x => x.Email == email && x.Purpose == purpose && x.Status == EmailOtpChallengeStatus.Active,
@@ -363,7 +374,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
             return null;
         }
 
-        if (CryptographicOperations.FixedTimeEquals(c.CodeHash, candidateHash))
+        if (matcher.Matches(c.CodeHash))
         {
             c.Status = EmailOtpChallengeStatus.Verified;
             c.UpdatedAt = now;
@@ -385,6 +396,13 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore
                 locked ? EmailOtpStoreVerificationOutcome.MaxAttemptsExceeded : EmailOtpStoreVerificationOutcome.CodeMismatch,
                 newCount);
         return null;
+    }
+
+    /// <summary>The comparison of <see cref="IEmailOtpStore.VerifyAsync"/>: one hash, compared in fixed time.</summary>
+    private sealed class HashMatcher(byte[] candidateHash) : IEmailOtpCodeMatcher
+    {
+        public bool Matches(ReadOnlySpan<byte> storedHash)
+            => CryptographicOperations.FixedTimeEquals(storedHash, candidateHash);
     }
 
     public async Task InvalidateAsync(

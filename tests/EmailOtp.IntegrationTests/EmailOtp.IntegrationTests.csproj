@@ -31,6 +31,7 @@
     <Compile Remove="PostgreSqlSchemaCheckTests.cs" />
     <Compile Remove="WhiteSpaceRuleTests.cs" />
     <Compile Remove="IssuerInvariantTests.cs" />
+    <Compile Remove="HashFormatInvariantTests.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(TestPublishedVersion)' != '' And '$(TestPackageBaseline)' == 'true'">
     <DefineConstants>$(DefineConstants);PACKAGE_BASELINE</DefineConstants>

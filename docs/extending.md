@@ -19,6 +19,18 @@ store, `VerifyAsync` must compare email and purpose exactly, and `CreatePendingA
 them exactly as given.
 `IEmailOtpIssuer` uses the same store methods as `RequestAsync`, so a store needs nothing new for it.
 
+To support `HashFormat = V2` and `PreviousSecrets`, a store also implements `IEmailOtpHashMatchingStore`. Its
+`VerifyAsync` follows the rules of `IEmailOtpStore.VerifyAsync`, but instead of comparing a given hash it calls
+`matcher.Matches(storedHash)`:
+
+- Call it on the one active challenge whose email and purpose are exactly the given ones, once per attempt, and on no
+  other row. Calling it on several rows lets one request test one guess against several codes.
+- Record the result once: consume the challenge on a match, otherwise count one failed attempt and lock at
+  `maxAttempts`. If a save conflicts and nothing was written, read the row again and repeat; never count twice.
+- Use the same transaction and concurrency rules as `IEmailOtpStore.VerifyAsync`.
+
+A store that does not implement it keeps working with the defaults.
+
 A custom `IEmailOtpEmailNormalizer` is used as written: EmailOtp does not trim or change its result. From 0.3.0 a
 result that starts or ends with white space is rejected with `ArgumentException`, for requests and verifications,
 before the store is called. White space is what `char.IsWhiteSpace` accepts, the same characters `string.Trim()`

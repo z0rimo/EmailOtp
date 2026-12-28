@@ -3,6 +3,9 @@
   <!-- 공통 설정(TFM, EF 버전, 테스트 패키지)은 ../Directory.Build.props 참조 -->
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.2" />
+    <!-- Only to bind EmailOtpOptions from configuration in a test. -->
+    <PackageReference Include="Microsoft.Extensions.Configuration" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="8.0.2" />
   </ItemGroup>
 
   <ItemGroup>

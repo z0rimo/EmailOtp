@@ -16,6 +16,7 @@ The [README](../README.ko.md) and the guides ([design](ko/design.md), [usage](ko
 | Entity Framework integration | [Quickstart](../README.md#quickstart-aspnet-core--ef-core) for the mapping, [Providers & storage notes](providers.md) for indexes, concurrency and cleanup |
 | Transactions | [Transactions](usage.md#transactions): where to call EmailOtp when you use your own |
 | Sending the mail yourself | [Issuing and delivering separately](usage.md#issuing-and-delivering-separately): issue a code, send it from a worker, then confirm or report |
+| Changing the secret | [Hash format and secret rotation](usage.md#hash-format-and-secret-rotation): opt-in V2 hashes, planned rotation, removing a leaked secret |
 | Rate limits | [Rate limits](rate-limits.md): what to limit, keys that hide the address, `Retry-After`, bounded counters, several instances |
 | Usage examples | [Samples](../samples/README.md): a minimal API with SQLite and rate limits, and a [password reset](../samples/AccountRecovery/README.md) that keeps accounts private |
 | Extending | [Extensibility](extending.md): replace the store, sender, hasher, code generator or normalizer |

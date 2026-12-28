@@ -106,19 +106,12 @@ internal sealed class EmailOtpService : IEmailOtpService
         if (string.IsNullOrEmpty(code) || code.Length > MaxCodeInputLength)
             return EmailOtpVerifyResult.Fail(EmailOtpFailureReason.CodeMismatch, email, purpose);
 
-        var hashed = _hasher.Hash(code);
-        if (hashed is null || hashed.Length is 0 or > EmailOtpSchema.CodeHashColumnBytes)
-            throw new InvalidOperationException(
-                $"The configured IEmailOtpHasher returned an invalid hash; it must be non-null and " +
-                $"1..{EmailOtpSchema.CodeHashColumnBytes} bytes.");
-
-        // Own the bytes before the async store call: the hasher contract permits reusing its output buffer,
-        // so without this copy a concurrent verify could overwrite this candidate's hash while it is held
-        // across the await — comparing a wrong code against another request's hash.
-        var candidateHash = (byte[])hashed.Clone();
-
-        // The store reads the clock itself, immediately before each transition, to decide expiry.
-        var result = await _store.VerifyAsync(email, purpose, candidateHash, _options.MaxAttempts, cancellationToken);
+        // With the built-in hasher and a store that compares after reading, every format and secret verifies, so
+        // switching HashFormat back keeps codes in progress working. Otherwise one hash is compared, as in 0.2.x.
+        _issuance.Hashing.RequireSupport(_hasher, _store);
+        var result = EmailOtpCodeHashing.CanMatch(_hasher, _store)
+            ? await VerifyWithMatcherAsync(email, purpose, code, cancellationToken)
+            : await VerifyWithHashAsync(email, purpose, code, cancellationToken);
 
         return result.Outcome switch
         {
@@ -134,6 +127,34 @@ internal sealed class EmailOtpService : IEmailOtpService
                     Math.Max(0, _options.MaxAttempts - result.AttemptCount)),
             _ => EmailOtpVerifyResult.Fail(EmailOtpFailureReason.NotFound, email, purpose),
         };
+    }
+
+    // The store reads the row, then the matcher compares with what is stored there.
+    private Task<EmailOtpStoreVerificationResult> VerifyWithMatcherAsync(
+        string email, string purpose, string code, CancellationToken cancellationToken)
+    {
+        return ((IEmailOtpHashMatchingStore)_store).VerifyAsync(
+            email, purpose, _issuance.Hashing.CreateMatcher(email, purpose, code), _options.MaxAttempts,
+            cancellationToken);
+    }
+
+    // A custom hasher or store, as in 0.2.x: one V1 hash under the current secret.
+    private async Task<EmailOtpStoreVerificationResult> VerifyWithHashAsync(
+        string email, string purpose, string code, CancellationToken cancellationToken)
+    {
+        var hashed = _hasher.Hash(code);
+        if (hashed is null || hashed.Length is 0 or > EmailOtpSchema.CodeHashColumnBytes)
+            throw new InvalidOperationException(
+                $"The configured IEmailOtpHasher returned an invalid hash; it must be non-null and " +
+                $"1..{EmailOtpSchema.CodeHashColumnBytes} bytes.");
+
+        // Own the bytes before the async store call: the hasher contract permits reusing its output buffer,
+        // so without this copy a concurrent verify could overwrite this candidate's hash while it is held
+        // across the await — comparing a wrong code against another request's hash.
+        var candidateHash = (byte[])hashed.Clone();
+
+        // The store reads the clock itself, immediately before each transition, to decide expiry.
+        return await _store.VerifyAsync(email, purpose, candidateHash, _options.MaxAttempts, cancellationToken);
     }
 
     private void ValidateEmail(string email) => _issuance.ValidateEmail(email);
