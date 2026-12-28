@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 
 namespace EmailOtp;
@@ -5,6 +7,7 @@ namespace EmailOtp;
 /// <summary>
 /// Configuration for EmailOtp. Configured through <c>AddEmailOtp(...)</c> in DI.
 /// </summary>
+[DebuggerDisplay("{ToString(),nq}")]
 public sealed class EmailOtpOptions
 {
     /// <summary>Number of digits in a generated code. Default 6.</summary>
@@ -52,6 +55,20 @@ public sealed class EmailOtpOptions
     /// Needs the built-in hasher and a store that implements <see cref="IEmailOtpHashMatchingStore"/>.
     /// </summary>
     public IList<EmailOtpPreviousSecret> PreviousSecrets { get; } = new List<EmailOtpPreviousSecret>();
+
+    /// <summary>
+    /// Describes the settings without <see cref="Secret"/> or the secrets in <see cref="PreviousSecrets"/>, so that the
+    /// options can be logged. Previous secrets are shown by key id.
+    /// </summary>
+    public override string ToString()
+    {
+        var previous = string.Join(", ", PreviousSecrets.Select(p => p is null ? "null" : p.KeyId.ToString(CultureInfo.InvariantCulture)));
+        return string.Create(CultureInfo.InvariantCulture,
+            $"EmailOtpOptions(CodeLength = {CodeLength}, Expiry = {Expiry}, MaxAttempts = {MaxAttempts}, " +
+            $"HashFormat = {HashFormat}, SecretKeyId = {SecretKeyId}, PreviousSecretKeyIds = [{previous}], " +
+            $"NormalizeEmailToLowerInvariant = {NormalizeEmailToLowerInvariant}, MaxEmailLength = {MaxEmailLength}, " +
+            $"MaxPurposeLength = {MaxPurposeLength})");
+    }
 
     /// <summary>The most entries <see cref="PreviousSecrets"/> may have.</summary>
     internal const int MaxPreviousSecrets = 8;

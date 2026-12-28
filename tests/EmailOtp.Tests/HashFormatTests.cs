@@ -416,6 +416,34 @@ public class HashFormatTests
         Assert.DoesNotContain(SecretA, JsonSerializer.Serialize<object>(matcher));
     }
 
+    [Fact]
+    public void The_options_describe_themselves_without_secrets()
+    {
+        var options = new EmailOtpOptions { Secret = SecretA, HashFormat = EmailOtpHashFormat.V2, SecretKeyId = 4 };
+        options.PreviousSecrets.Add(new EmailOtpPreviousSecret(3, SecretB));
+
+        var text = options.ToString();
+
+        Assert.Equal(
+            "EmailOtpOptions(CodeLength = 6, Expiry = 00:10:00, MaxAttempts = 5, HashFormat = V2, SecretKeyId = 4, " +
+            "PreviousSecretKeyIds = [3], NormalizeEmailToLowerInvariant = True, MaxEmailLength = 320, MaxPurposeLength = 64)",
+            text);
+        Assert.DoesNotContain(SecretA, text);
+        Assert.DoesNotContain(SecretB, text);
+        var display = (System.Diagnostics.DebuggerDisplayAttribute)Attribute.GetCustomAttribute(
+            typeof(EmailOtpOptions), typeof(System.Diagnostics.DebuggerDisplayAttribute))!;
+        Assert.Equal("{ToString(),nq}", display.Value);
+    }
+
+    [Fact]
+    public void The_options_describe_a_null_previous_secret_without_failing()
+    {
+        var options = new EmailOtpOptions { Secret = SecretA };
+        options.PreviousSecrets.Add(null!);
+
+        Assert.Contains("PreviousSecretKeyIds = [null]", options.ToString());
+    }
+
     /// <summary>A custom store that only implements <see cref="IEmailOtpStore"/>, as one compiled for 0.2.x.</summary>
     private sealed class PlainStore(InMemoryEmailOtpStore inner) : IEmailOtpStore
     {
