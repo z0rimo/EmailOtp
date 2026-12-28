@@ -11,14 +11,16 @@ namespace EmailOtp.EntityFramework;
 /// <summary>
 /// Before a code is issued on SQL Server, checks that the table has the structure the mapping expects: Email and
 /// Purpose as <c>nvarchar</c> of the mapped length, with the collation of the chosen
-/// <see cref="EmailOtpSqlServerComparison"/>, and the filtered unique index on (Email, Purpose). Anything else, including
-/// a check that could not run, stops the request with <see cref="EmailOtpSchemaException"/> before anything is saved
-/// or mailed. The columns and the database collation must be readable, or the request stops with
-/// <see cref="EmailOtpSchemaProblem.PermissionDenied"/>. The text of the index filter is the one thing a user without
-/// <c>VIEW DEFINITION</c> on the table cannot read (SQL Server returns <c>NULL</c> for it); it is then not compared,
-/// and the index must still be unique, filtered, enabled and on (Email, Purpose). The 0.3.0 migration does not change
-/// the filter. It runs on every request, with the application's own database user, inside the context's execution
-/// strategy; nothing is cached, so a migration takes effect with the next request.
+/// <see cref="EmailOtpSqlServerComparison"/>, and the filtered unique index on (Email, Purpose). A table that differs
+/// stops the request with <see cref="EmailOtpSchemaException"/> before anything is saved or mailed. So does a check
+/// that fails with a permission error (<see cref="EmailOtpSchemaProblem.PermissionDenied"/>) or a transient error
+/// (<see cref="EmailOtpSchemaProblem.TransientError"/>); any other error of the check, and cancellation, propagate
+/// unchanged, and nothing is saved or mailed then either. The columns and the database collation must be readable,
+/// or the request stops with <see cref="EmailOtpSchemaProblem.PermissionDenied"/>. The text of the index filter is
+/// the one thing a user without <c>VIEW DEFINITION</c> on the table cannot read (SQL Server returns <c>NULL</c> for
+/// it); it is then not compared, and the index must still be unique, filtered, enabled and on (Email, Purpose).
+/// The 0.3.0 migration does not change the filter. It runs on every request, with the application's own database
+/// user, inside the context's execution strategy; nothing is cached, so a migration takes effect with the next request.
 /// </summary>
 internal static class SqlServerSchemaCheck
 {

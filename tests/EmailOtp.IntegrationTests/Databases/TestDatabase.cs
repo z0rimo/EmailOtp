@@ -109,6 +109,13 @@ public sealed class EmailOtpApp : IAsyncDisposable
         return await scope.ServiceProvider.GetRequiredService<IEmailOtpService>().VerifyAsync(email, code);
     }
 
+    /// <summary>Creates a pending challenge directly through the store the application uses.</summary>
+    public async Task CreatePendingAsync(EmailOtpPendingChallenge challenge)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IEmailOtpStore>().CreatePendingAsync(challenge);
+    }
+
     public async Task<int> PurgeExpiredAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         await using var scope = _services.CreateAsyncScope();
