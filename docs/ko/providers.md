@@ -5,6 +5,7 @@
 - **시험한 DB:** `main` 브랜치의 CI가 net8.0, net9.0, net10.0에서 **SQL Server 2022**(`READ_COMMITTED_SNAPSHOT`
   끔·켬), **PostgreSQL 17**(아래의 인덱스 필터를 직접 넘김), **SQLite**로 통합 테스트를 실행합니다. 1회 사용, 새 코드로 교체,
   시도 제한, 병렬 요청과 병렬 검증을 확인합니다. 이 시험을 통과한 커밋에서만 릴리스를 게시할 수 있습니다.
+  호환성 workflow는 PostgreSQL 13~18도 시험하며, 그 가운데 15~18을 [지원](../INDEX.md#database-compatibility)합니다.
   **다른 DB와 버전은 시험하지 않았습니다.** 동작할 수는 있으나 확인된 것은 아닙니다.
 - **재시도 실행 전략**(`EnableRetryOnFailure` 등)을 쓸 수 있습니다(SQL Server와 PostgreSQL에서 시험). 일시적인 오류가
   나면 메일을 보낸 뒤의 DB 단계만 반복하므로 메일이 다시 나가지 않습니다. `RequestAsync`를 직접
@@ -173,4 +174,5 @@ CREATE UNIQUE INDEX "IX_EmailOtpChallenges_Email_Purpose"
 
 같은 요청 안에서 확인과 INSERT 사이에 바뀐 스키마는 그 요청에 반영되지 않습니다.
 
-PostgreSQL 17과 Npgsql.EntityFrameworkCore.PostgreSQL 8, 9, 10에서 시험했습니다.
+PostgreSQL 15~18을 지원합니다. PostgreSQL 13~18과 Npgsql.EntityFrameworkCore.PostgreSQL 8, 9, 10에서 시험했습니다.
+13과 14는 시험을 통과하지만 지원하지 않습니다. [PostgreSQL 지원(영어)](../INDEX.md#database-compatibility)을 보세요.

@@ -12,7 +12,8 @@ EmailOtp는 수명이 짧은 코드를 만들어 이메일 발송 코드에 넘�
 - **1회 사용**: 요청이 동시에 들어와도 코드는 원자적으로 한 번만 소비됩니다.
 - **시도 제한**: 기본 설정에서 5번 틀리면 코드가 잠깁니다.
 - **해시 저장**: 코드는 평문이 아니라 서버 측 비밀값을 쓴 HMAC-SHA256으로 저장됩니다.
-- **EF Core 저장소**: SQL Server, PostgreSQL, SQLite에서 시험합니다.
+- **EF Core 저장소**: SQL Server, PostgreSQL, SQLite에서 시험합니다. PostgreSQL은 15~18을 지원합니다.
+  [DB 호환성(영어)](https://github.com/z0rimo/EmailOtp/blob/main/docs/INDEX.md#database-compatibility)을 보세요.
 - **발송 방식 선택**: `RequestAsync`가 메일을 보내 주거나, [코드를 발급해 작업자에서 보낼](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/usage.md#발급과-발송-나누기) 수 있습니다.
 
 TOTP/HOTP(`Otp.NET`, Google Authenticator)가 **아니며**, 사용자 생성이나 토큰 발급은 하지 않습니다. 이미 ASP.NET Core
@@ -143,6 +144,8 @@ EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
   제한이 깨질 수 있습니다. [Provider 참고](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/providers.md)를 보세요.
 - **0.2.2 이하를 PostgreSQL에서 쓴다면** 인덱스 필터를 넘기세요: `modelBuilder.AddEmailOtp(activeIndexFilter: "\"Status\" = 0")`.
   0.3.0부터는 PostgreSQL용 필터를 알아서 고릅니다. 넘겨도 그대로 동작합니다.
+- **PostgreSQL에서는 `Email`과 `Purpose`를 평범하게 두세요.** `citext`와 비결정 콜레이션을 쓰지 마세요. 0.3.0부터 그런 표는
+  요청을 멈춥니다. [스키마 확인](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/providers.md#postgresql의-스키마-확인)을 보세요.
 - **`IEmailOtpStore`의 `PurgeExpiredAsync`를** 주기적으로 호출해 만료된 코드를 지우세요.
 
 이유는 [보안 설명](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/design.md#보안)에 있습니다.
@@ -180,7 +183,8 @@ EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
 
 ## 업그레이드
 
-- **0.2.2에서:** SQL Server에서는 0.3.0에 마이그레이션이 필요합니다. `Email`과 `Purpose`가 이진 콜레이션을 씁니다.
+- **0.2.2에서:** SQL Server에서는 0.3.0에 마이그레이션이 필요합니다. `Email`과 `Purpose`가 이진 콜레이션을 씁니다. 먼저
+  올리고 마이그레이션은 나중에 하려면 `DatabaseCollation`을 고르세요. 마이그레이션이 필요 없지만 보호 범위가 더 좁습니다.
 - **0.2.1에서:** 0.2.2는 버그를 고칩니다. 마이그레이션은 필요 없고 API는 그대로입니다.
 - **0.2.0 이하에서:** 0.2.1이 보안 문제를 고쳤습니다. **모든 인스턴스를 업데이트하고, 이전 버전으로 롤백하지 마세요.**
   마이그레이션은 필요 없습니다.
