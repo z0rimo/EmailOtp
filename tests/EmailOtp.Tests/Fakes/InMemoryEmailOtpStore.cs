@@ -26,7 +26,7 @@ public sealed record TestChallengeSnapshot(
 /// Real concurrency/conflict behavior is exercised separately by the EF/SQLite tests. It keeps its own
 /// private representation — it does not depend on the EF adapter's internal entity.
 /// </summary>
-public sealed class InMemoryEmailOtpStore : IEmailOtpStore
+public sealed class InMemoryEmailOtpStore : IEmailOtpStore, IEmailOtpHashMatchingStore
 {
     private sealed class Row
     {
@@ -111,6 +111,14 @@ public sealed class InMemoryEmailOtpStore : IEmailOtpStore
 
     public Task<EmailOtpStoreVerificationResult> VerifyAsync(
         string email, string purpose, byte[] candidateHash, int maxAttempts, CancellationToken cancellationToken = default)
+        => VerifyAsync(email, purpose, new ExactMatcher(candidateHash), maxAttempts, cancellationToken);
+
+    /// <summary>How many times a matcher was called; a verification calls it once.</summary>
+    public int MatcherCalls { get; private set; }
+
+    public Task<EmailOtpStoreVerificationResult> VerifyAsync(
+        string email, string purpose, IEmailOtpCodeMatcher matcher, int maxAttempts,
+        CancellationToken cancellationToken = default)
     {
         lock (_gate)
         {
@@ -129,7 +137,8 @@ public sealed class InMemoryEmailOtpStore : IEmailOtpStore
                 return Task.FromResult(new EmailOtpStoreVerificationResult(EmailOtpStoreVerificationOutcome.Expired, c.AttemptCount));
             }
 
-            if (c.CodeHash.AsSpan().SequenceEqual(candidateHash))
+            MatcherCalls++;
+            if (matcher.Matches(c.CodeHash))
             {
                 c.Status = TestChallengeStatus.Verified;
                 return Task.FromResult(new EmailOtpStoreVerificationResult(EmailOtpStoreVerificationOutcome.Success, c.AttemptCount));
@@ -185,5 +194,10 @@ public sealed class InMemoryEmailOtpStore : IEmailOtpStore
                     c.Id, c.Email, c.Purpose, c.Status, c.AttemptCount, c.ExpiresAt, c.CodeHash))
                 .ToList();
         }
+    }
+
+    private sealed class ExactMatcher(byte[] candidateHash) : IEmailOtpCodeMatcher
+    {
+        public bool Matches(ReadOnlySpan<byte> storedHash) => storedHash.SequenceEqual(candidateHash);
     }
 }

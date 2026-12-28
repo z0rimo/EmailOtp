@@ -15,6 +15,7 @@
 | `EmailOtpActivationException` | `RequestAsync` | The mail was sent but the code was not activated: delivery finished after the code's deadline, or a code requested later is already active. It derives from `EmailOtpConcurrencyException`. |
 | `EmailOtpConcurrencyException` | both | A conflict persisted after the built-in retries. |
 | Whatever your sender throws | `RequestAsync` | Delivery failed. The new code is not activated. |
+| `InvalidOperationException` | `RequestAsync`, `VerifyAsync`, `IEmailOtpIssuer.IssueAsync` | `HashFormat = V2` or `PreviousSecrets` is set with a custom hasher, or with a custom store that does not implement `IEmailOtpHashMatchingStore`. Nothing is stored. Every request and verification fails until the configuration is fixed. See [hash format and secret rotation](#hash-format-and-secret-rotation). |
 | `ArgumentException` | `IEmailOtpIssuer` | The ticket was not issued by this service provider, or the provider was disposed. See [issuing and delivering separately](#issuing-and-delivering-separately). |
 
 If you look up an account before calling `RequestAsync`, handle these so that the response stays the same whether
@@ -101,3 +102,56 @@ Not supported:
 - Automatic resending, and delivering exactly once. The library sends nothing here; how often a code is mailed is up
   to you. A code can be mailed more than once before it is confirmed.
 - Storing the code in plain text. EmailOtp stores only its hash.
+
+## Hash format and secret rotation
+
+EmailOtp stores a code only as an HMAC-SHA256 hash keyed with `Secret`. Two settings, both off by default, let you
+change how new codes are hashed and replace the secret without breaking codes in progress.
+
+```csharp
+builder.Services.AddEmailOtp(o =>
+{
+    o.Secret = builder.Configuration["EmailOtp:Secret"]!;   // the secret new codes use
+    o.SecretKeyId = 2;                                     // its id, 1–255; never reuse an id
+    o.HashFormat = EmailOtpHashFormat.V2;
+    o.PreviousSecrets.Add(new EmailOtpPreviousSecret(1, builder.Configuration["EmailOtp:PreviousSecret"]!));
+});
+```
+
+In `appsettings.json` the previous secrets are an array of `{ "KeyId": 1, "Secret": "..." }`.
+
+- **`HashFormat`**: `V1`, the default, is the format of 0.2.x. `V2` also binds the hash to a random value made for
+  each code, to the email and to the purpose, and records the key id. Verification accepts both formats whatever this
+  is set to, so you can switch back to `V1` at any time; codes in progress keep working.
+- **`PreviousSecrets`**: secrets that still verify the codes made with them, but are not used for new codes. At most 8.
+  Each follows the same rule as `Secret` (at least 16 bytes). Their key ids must differ from each other and from
+  `SecretKeyId`.
+
+Both need the built-in hasher and a store that implements `IEmailOtpHashMatchingStore`, which the Entity Framework
+Core store does. With a custom `IEmailOtpHasher`, or a custom store that does not implement it, `RequestAsync`,
+`VerifyAsync` and `IssueAsync` throw `InvalidOperationException` and nothing is stored: sign-in stops until the
+configuration is fixed. With the defaults, custom hashers and stores work as before.
+
+### Turning it on
+
+1. Update **every** instance of the application to this version, keeping the defaults. Earlier versions treat a `V2`
+   code as wrong, use up an attempt and know only `Secret`.
+2. Set `HashFormat = V2`. New codes use it; existing codes keep working.
+3. Rotate secrets whenever you need to, as below. This does not depend on step 2.
+
+### Rotating a secret
+
+| | Planned rotation | A secret leaked or may have leaked |
+|---|---|---|
+| What to do | Put the new secret in `Secret` with a new `SecretKeyId`. Move the old one to `PreviousSecrets` with its old id. | Remove the leaked secret from `Secret` and `PreviousSecrets` at once. Use a new secret with a new id. |
+| Codes in progress | Keep working. | Codes made with the leaked secret become wrong guesses; users request a new code. |
+| When to remove the old secret | Twice `Expiry` (20 minutes by default) after every instance uses the new configuration. Not later: an old secret kept longer is exposed longer. If you changed `Expiry`, count with the larger value. | — |
+
+A code made with an unknown key id, a removed secret or a hash that cannot be read is a wrong guess: it counts as an
+attempt, and nothing else tells it apart. Don't give a new secret an id you used before.
+
+### Rolling back
+
+- Switching from `V2` to `V1` is safe.
+- If you go back to 0.2.x, codes made with `V2` or with a secret 0.2.x does not have become wrong guesses. To avoid
+  that, set `HashFormat = V1` and keep the secret 0.2.x will use in `Secret`, wait twice `Expiry`, then roll back.

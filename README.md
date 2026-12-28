@@ -160,6 +160,9 @@ The [security notes](https://github.com/z0rimo/EmailOtp/blob/main/docs/design.md
 | `NormalizeEmailToLowerInvariant`  | `true`       | Lower-case the email during normalization. |
 | `MaxEmailLength`                  | `320`        | Rejects longer emails. 3–320. |
 | `MaxPurposeLength`                | `64`         | Rejects longer purposes. 1–64. |
+| `HashFormat`                      | `V1`         | Format of new codes. See [hash format and secret rotation](https://github.com/z0rimo/EmailOtp/blob/main/docs/usage.md#hash-format-and-secret-rotation). |
+| `SecretKeyId`                     | `1`          | Id of `Secret`, 1–255. |
+| `PreviousSecrets`                 | *(empty)*    | Secrets that still verify older codes. At most 8. |
 
 Invalid configuration (e.g. a missing/short pepper) fails fast at startup via `ValidateOnStart`.
 
