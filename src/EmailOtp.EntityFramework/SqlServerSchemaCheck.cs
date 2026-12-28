@@ -93,7 +93,8 @@ internal static class SqlServerSchemaCheck
     /// <summary>What the model says the table must look like. <c>Table</c> is the name shown in messages, with its schema if the model sets one.</summary>
     internal sealed record Expected(
         string Table, string TableName, string? Schema, string Email, string Purpose, int EmailLength, int PurposeLength,
-        string Index, string? Filter, EmailOtpSqlServerComparison? Comparison, string? ModelProblem)
+        string Index, string? Filter, EmailOtpSqlServerComparison? Comparison, string? ModelProblem,
+        string? ActiveCondition = null)
     {
         public static Expected From(IModel model)
         {
@@ -116,7 +117,8 @@ internal static class SqlServerSchemaCheck
                 email.GetColumnName(table)!, purpose.GetColumnName(table)!,
                 email.GetMaxLength() ?? EmailOtpSchema.EmailColumnLength,
                 purpose.GetMaxLength() ?? EmailOtpSchema.PurposeColumnLength,
-                index?.GetDatabaseName(table) ?? "", index?.GetFilter(), comparison, modelProblem);
+                index?.GetDatabaseName(table) ?? "", index?.GetFilter(), comparison, modelProblem,
+                ActiveConditionOf(entity, table));
         }
 
         /// <summary>
@@ -227,7 +229,7 @@ internal static class SqlServerSchemaCheck
         // A disabled index does not enforce uniqueness; a hypothetical one does not exist.
         if (!found.IndexFound || !found.IsUnique || !found.HasFilter || found.IsDisabled || found.IsHypothetical
             || found.IndexKeys.Count != 2 || !SameName(found.IndexKeys[0], expected.Email) || !SameName(found.IndexKeys[1], expected.Purpose)
-            || (filterReadable && NormalizeFilter(found.Filter) != NormalizeFilter(expected.Filter)))
+            || (filterReadable && !FilterMatches(found.Filter!, expected.Filter, expected.ActiveCondition, StringComparison.OrdinalIgnoreCase)))
             return Unsupported(table,
                 $"the index {expected.Index} is missing or is not the unique index on ({expected.Email}, {expected.Purpose}) " +
                 "with the mapped filter, or it is disabled");
@@ -275,6 +277,35 @@ internal static class SqlServerSchemaCheck
         => new(
             EmailOtpSchemaProblem.UnsupportedConfiguration,
             $"No code was issued: table {table} does not have the structure the mapping expects: {reason}. See {HelpLink}.");
+
+    /// <summary>
+    /// Whether the filter the database stored for the index is the mapped one, or exactly <paramref name="activeCondition"/>
+    /// (Status equal to the active value): the only rows the index must keep unique are the active ones. The database
+    /// stores a filter in its own form (SQL Server writes <c>[Status] IN (0)</c> as <c>([Status]=(0))</c>, PostgreSQL
+    /// <c>"Status" IN (0)</c> as <c>("Status" = 0)</c>), so a mapped filter written another way is accepted when the
+    /// stored form is that condition and nothing else. Column names in that form are compared with
+    /// <paramref name="names"/>: PostgreSQL tells quoted names apart by case, SQL Server matches them as its collation does.
+    /// </summary>
+    internal static bool FilterMatches(string stored, string? mapped, string? activeCondition, StringComparison names)
+        => NormalizeFilter(stored) == NormalizeFilter(mapped)
+           || (activeCondition is not null && string.Equals(Strip(stored), Strip(activeCondition), names));
+
+    /// <summary>
+    /// <c>Status = 0</c> with the mapped column name and the active value, or <see langword="null"/> when the column does
+    /// not store the status as that number (a value converter, or another provider type): then only the mapped filter
+    /// is accepted.
+    /// </summary>
+    internal static string? ActiveConditionOf(IReadOnlyEntityType entity, StoreObjectIdentifier table)
+    {
+        var status = entity.FindProperty(nameof(EmailOtpChallenge.Status))!;
+        if (status.GetValueConverter() is not null || status.GetProviderClrType() is not null)
+            return null;
+        var stored = status.ClrType.IsEnum ? Enum.GetUnderlyingType(status.ClrType) : status.ClrType;
+        return stored == typeof(int) ? $"{status.GetColumnName(table)} = {(int)EmailOtpChallengeStatus.Active}" : null;
+    }
+
+    private static string Strip(string filter)
+        => new(filter.Where(c => !char.IsWhiteSpace(c) && c is not ('[' or ']' or '(' or ')' or '"')).ToArray());
 
     /// <summary>SQL Server stores <c>[Status] = 0</c> as <c>([Status]=(0))</c>; compare without quoting, brackets and spaces.</summary>
     internal static string? NormalizeFilter(string? filter)

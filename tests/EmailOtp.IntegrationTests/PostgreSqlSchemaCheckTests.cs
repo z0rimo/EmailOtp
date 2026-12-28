@@ -162,6 +162,35 @@ public class PostgreSqlSchemaCheckTests(ITestOutputHelper output)
         Assert.Equal("0", await database.ScalarAsync($"SELECT COUNT(*) FROM {Table}"));
     }
 
+    /// <summary>
+    /// PostgreSQL stores <c>"Status" IN (0)</c> as <c>("Status" = 0)</c>. With that filter mapped and the index made
+    /// from it, codes are issued; any other condition stops the request.
+    /// </summary>
+    [Theory]
+    [InlineData("\"Status\" IN (0)", true)]
+    [InlineData("\"Status\" IN (0, 1)", false)]
+    [InlineData("\"Status\" = 1", false)]
+    [InlineData("\"Status\" = 0 AND \"AttemptCount\" < 5", false)]
+    [InlineData("\"AttemptCount\" = 0", false)]
+    public async Task With_an_IN_filter_mapped_only_the_active_status_is_accepted(string indexFilter, bool accepted)
+    {
+        await using var database = await PostgreSqlDatabase.CreateAsync();
+        await ExecuteAsync(database, RecreateIndex(Columns, filter: "WHERE " + indexFilter));
+        output.WriteLine($"stored: {await database.ScalarAsync($"SELECT pg_get_expr(indpred, indrelid) FROM pg_index WHERE indexrelid = to_regclass('{Index}')")}");
+
+        if (accepted)
+        {
+            await using var app = new App<InFilterContext>(database.ConnectionString);
+            var code = await app.RequestAsync("user@example.com");
+            Assert.True((await app.VerifyAsync("user@example.com", code)).Succeeded);
+            return;
+        }
+        var ex = await RequestBlockedAsync<InFilterContext>(database.ConnectionString, "user@example.com");
+        Assert.Equal(EmailOtpSchemaProblem.UnsupportedConfiguration, ex.Problem);
+        Assert.Contains("with the mapped filter", ex.Message);
+        Assert.Equal("0", await database.ScalarAsync($"SELECT COUNT(*) FROM {Table}"));
+    }
+
     // ---------------------------------------------------------------- codes issued earlier still verify exactly
 
     /// <summary>
@@ -437,6 +466,12 @@ public class PostgreSqlSchemaCheckTests(ITestOutputHelper output)
     private sealed class PlainContext(DbContextOptions<PlainContext> options) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddEmailOtp();
+    }
+
+    private sealed class InFilterContext(DbContextOptions<InFilterContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.AddEmailOtp(o => o.ActiveIndexFilter = "\"Status\" IN (0)");
     }
 
     private sealed class AppTableContext(DbContextOptions<AppTableContext> options) : DbContext(options)

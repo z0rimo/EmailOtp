@@ -76,7 +76,8 @@
 확인을 끌 수는 없습니다.
 
 `Email`과 `Purpose`가 매핑한 길이의 `nvarchar`이고 고른 [비교 방식](#비교-방식)의 콜레이션을 쓰는지, 그리고 표에
-`(Email, Purpose)`에 대한 필터 고유 인덱스가 매핑한 필터로 있고 꺼져 있지 않은지 확인합니다. 매핑에 스키마가 없으면 SQL
+`(Email, Purpose)`에 대한 필터 고유 인덱스가 매핑한 필터로 있고 꺼져 있지 않은지 확인합니다. `[Status] IN (0)`처럼 다른 형태로 매핑한 필터도 SQL Server가
+`[Status] = 0`으로 저장하면 통과합니다. 매핑에 스키마가 없으면 SQL
 Server가 EF Core의 명령에서 표를 찾는 방식 그대로, DB 사용자의 기본 스키마에서 찾고 없으면 `dbo`에서 찾습니다. 확인은
 context의 실행 전략 안에서 돌므로 `EnableRetryOnFailure`가 확인도 재시도합니다.
 
@@ -139,6 +140,7 @@ Azure SQL Database도 SQL Server처럼 인식하지만 시험하지 않았습니
 - 매핑한 필터를 가진 `(Email, Purpose)` 고유 인덱스가 이 두 키 열에 대한 유효한 B-tree 인덱스입니다(`INCLUDE` 열은
   괜찮음). 키 콜레이션이 결정적이고, 연산자 클래스는 기본 클래스나 `text_pattern_ops`, `varchar_pattern_ops`,
   `bpchar_pattern_ops`입니다. 분할 표에서는 부모 표의 인덱스를 보며, 이 인덱스는 모든 분할에 인덱스가 생겨야 유효해집니다.
+  `"Status" IN (0)`처럼 다른 형태로 매핑한 필터도 PostgreSQL이 `"Status" = 0`으로 저장하면 통과합니다.
 
 매핑에 스키마가 없으면 EF Core가 쓰는 표, 곧 사용자의 `search_path`에서 처음 찾은 그 이름의 표를 확인합니다. 확인은
 context의 실행 전략 안에서 돌므로 `EnableRetryOnFailure`가 확인도 재시도합니다.

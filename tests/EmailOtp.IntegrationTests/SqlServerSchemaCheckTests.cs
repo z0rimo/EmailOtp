@@ -89,6 +89,38 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
             Assert.Equal("0", await database.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges"));
     }
 
+    /// <summary>
+    /// SQL Server stores a filter in its own form; the stored form of <c>[Status] IN (0)</c> is written to the output.
+    /// With that filter mapped and the index made from it, codes are issued; any other condition stops the request.
+    /// </summary>
+    [Theory]
+    [InlineData("[Status] IN (0)", true)]
+    [InlineData("[Status] IN (0, 1)", false)]
+    [InlineData("[Status] = 1", false)]
+    [InlineData("[Status] = 0 AND [AttemptCount] < 5", false)]
+    [InlineData("[AttemptCount] = 0", false)]
+    public async Task With_an_IN_filter_mapped_only_the_active_status_is_accepted(string indexFilter, bool accepted)
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await ExecuteAsync(database,
+            "DROP INDEX IX_EmailOtpChallenges_Email_Purpose ON EmailOtpChallenges; " +
+            $"CREATE UNIQUE INDEX IX_EmailOtpChallenges_Email_Purpose ON EmailOtpChallenges (Email, Purpose) WHERE {indexFilter}");
+        output.WriteLine($"filter_definition: {await database.ScalarAsync(
+            "SELECT filter_definition FROM sys.indexes WHERE name = N'IX_EmailOtpChallenges_Email_Purpose'")}");
+
+        await using var app = new App<InFilterContext>(database.ConnectionString);
+        if (accepted)
+        {
+            await AssertIssuesAsync(app, "user@example.com");
+            return;
+        }
+        var ex = await Assert.ThrowsAsync<EmailOtpSchemaException>(() => app.RequestAsync("user@example.com"));
+        Assert.Equal(EmailOtpSchemaProblem.UnsupportedConfiguration, ex.Problem);
+        Assert.Contains("with the mapped filter", ex.Message);
+        Assert.Equal(0, app.MailCount);
+        Assert.Equal("0", await database.ScalarAsync("SELECT COUNT(*) FROM EmailOtpChallenges"));
+    }
+
     [Fact]
     public async Task A_check_that_times_out_is_transient()
     {
@@ -580,6 +612,12 @@ public class SqlServerSchemaCheckTests(ITestOutputHelper output)
     private sealed class BinaryContext(DbContextOptions<BinaryContext> options) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.AddEmailOtp();
+    }
+
+    private sealed class InFilterContext(DbContextOptions<InFilterContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.AddEmailOtp(o => o.ActiveIndexFilter = "[Status] IN (0)");
     }
 
     /// <summary>The table's schema set after AddEmailOtp, as <c>ToTable("EmailOtpChallenges", "app")</c> sets it.</summary>

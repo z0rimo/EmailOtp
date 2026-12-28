@@ -124,6 +124,42 @@ public class PostgreSqlSchemaCheckTests
         Assert.Contains("could not be found or read", missing.Message);
     }
 
+    /// <summary>
+    /// PostgreSQL stores a filter in its own form: <c>"Status" IN (0)</c>, or <c>"Status" = 0::integer</c>, as
+    /// <c>("Status" = 0)</c>. A mapping written that way, with the index made from it, is accepted; any other stored
+    /// condition is not, unless it is the mapped filter itself.
+    /// </summary>
+    [Theory]
+    [InlineData("\"Status\" IN (0)", "(\"Status\" = 0)", true)]
+    [InlineData("\"Status\" = 0::integer", "(\"Status\" = 0)", true)]
+    [InlineData("\"Status\" = 1", "(\"Status\" = 1)", true)] // the mapped filter, as before
+    [InlineData("\"Status\" IN (0)", "(\"Status\" = ANY (ARRAY[0, 1]))", false)]
+    [InlineData("\"Status\" IN (0)", "(\"Status\" = 1)", false)]
+    [InlineData("\"Status\" IN (0)", "((\"Status\" = 0) AND (\"AttemptCount\" < 5))", false)]
+    [InlineData("\"Status\" IN (0)", "((\"Status\" = 0) OR (\"Status\" = 1))", false)]
+    [InlineData("\"Status\" IN (0)", "(\"AttemptCount\" = 0)", false)]
+    [InlineData("\"Status\" IN (0)", "(status = 0)", false)] // another column: PostgreSQL names are case-sensitive
+    public void A_filter_is_accepted_as_mapped_or_as_the_stored_form_of_the_active_status(string mapped, string stored, bool accepted)
+    {
+        var found = Table() with { Index = Table().Index! with { Predicate = stored } };
+        var problem = Compare(Mapping with { Filter = mapped, ActiveCondition = "\"Status\" = 0" }, found);
+
+        if (accepted)
+            Assert.Null(problem);
+        else
+            AssertProblem(EmailOtpSchemaProblem.UnsupportedConfiguration, problem, "with the mapped filter");
+    }
+
+    [Fact]
+    public void Without_the_active_condition_only_the_mapped_filter_is_accepted()
+    {
+        var found = Table() with { Index = Table().Index! with { Predicate = "(\"Status\" = 0)" } };
+
+        AssertProblem(EmailOtpSchemaProblem.UnsupportedConfiguration,
+            Compare(Mapping with { Filter = "\"Status\" IN (0)", ActiveCondition = null }, found), "with the mapped filter");
+        Assert.Null(Compare(Mapping with { Filter = "\"Status\" = 0", ActiveCondition = null }, found));
+    }
+
     [Fact]
     public void Filters_are_compared_without_quoting_and_parentheses()
         => Assert.Null(Compare(Mapping, Table() with { Index = Table().Index! with { Predicate = "(\"Status\" = 0)" } }));

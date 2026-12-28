@@ -100,7 +100,7 @@ internal static class PostgreSqlSchemaCheck
     /// <summary>What the model says the table must look like. <c>Table</c> is the name shown in messages.</summary>
     internal sealed record Expected(
         string Table, string TableName, string? Schema, string Email, string Purpose, int EmailLength, int PurposeLength,
-        string Index, string? Filter, string? ModelProblem)
+        string Index, string? Filter, string? ModelProblem, string? ActiveCondition = null)
     {
         public static Expected From(IModel model)
         {
@@ -120,7 +120,8 @@ internal static class PostgreSqlSchemaCheck
                 email.GetMaxLength() ?? EmailOtpSchema.EmailColumnLength,
                 purpose.GetMaxLength() ?? EmailOtpSchema.PurposeColumnLength,
                 index?.GetDatabaseName(table) ?? "", index?.GetFilter(),
-                index is null ? "the mapping has no unique index on Email and Purpose; it was changed after AddEmailOtp" : null);
+                index is null ? "the mapping has no unique index on Email and Purpose; it was changed after AddEmailOtp" : null,
+                SqlServerSchemaCheck.ActiveConditionOf(entity, table));
         }
     }
 
@@ -222,7 +223,7 @@ internal static class PostgreSqlSchemaCheck
             || index.AccessMethod != "btree" || index.HasExpressions || index.KeyCount != 2 || index.Keys.Count != 2
             || index.Keys[0].Column != expected.Email || index.Keys[1].Column != expected.Purpose
             || index.Predicate is null
-            || SqlServerSchemaCheck.NormalizeFilter(index.Predicate) != SqlServerSchemaCheck.NormalizeFilter(expected.Filter))
+            || !SqlServerSchemaCheck.FilterMatches(index.Predicate, expected.Filter, expected.ActiveCondition, StringComparison.Ordinal))
             return Unsupported(table,
                 $"the index {expected.Index} is missing or is not a valid unique B-tree index on ({expected.Email}, " +
                 $"{expected.Purpose}) with the mapped filter");

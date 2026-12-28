@@ -309,6 +309,54 @@ public class SchemaCheckTests
         AssertProblem(EmailOtpSchemaProblem.UnsupportedConfiguration, Compare(expected, Table(Binary)), "no unique index");
     }
 
+    /// <summary>
+    /// SQL Server stores a filter in its own form, for example <c>[Status] IN (0)</c> as <c>([Status]=(0))</c>. A mapping
+    /// written that way, with the index made from it, is accepted; any other stored condition is not, unless it is the
+    /// mapped filter itself.
+    /// </summary>
+    [Theory]
+    [InlineData("[Status] IN (0)", "([Status]=(0))", true)]
+    [InlineData("[Status] = 1", "([Status]=(1))", true)] // the mapped filter, as before
+    [InlineData("[Status] IN (0)", "([Status]=(0) OR [Status]=(1))", false)]
+    [InlineData("[Status] IN (0)", "([Status]=(1))", false)]
+    [InlineData("[Status] IN (0)", "([Status]=(0) AND [AttemptCount]<(5))", false)]
+    [InlineData("[Status] IN (0)", "([AttemptCount]=(0))", false)]
+    public void A_filter_is_accepted_as_mapped_or_as_the_stored_form_of_the_active_status(string mapped, string stored, bool accepted)
+    {
+        var expected = ExpectedFor(b => b.AddEmailOtp(o => o.ActiveIndexFilter = mapped));
+        var problem = Compare(expected, Table(Binary) with { Filter = stored });
+
+        if (accepted)
+            Assert.Null(problem);
+        else
+            AssertProblem(EmailOtpSchemaProblem.UnsupportedConfiguration, problem, "with the mapped filter");
+    }
+
+    [Fact]
+    public void The_active_condition_comes_from_the_model()
+    {
+        Assert.Equal("Status = 0", ExpectedFor(b => b.AddEmailOtp()).ActiveCondition);
+        Assert.Equal("state = 0", ExpectedFor(b =>
+        {
+            b.AddEmailOtp();
+            b.Entity(b.Model.GetEntityTypes().Single().Name).Property("Status").HasColumnName("state");
+        }).ActiveCondition);
+    }
+
+    [Fact]
+    public void A_status_stored_another_way_accepts_only_the_mapped_filter()
+    {
+        var expected = ExpectedFor(b =>
+        {
+            b.AddEmailOtp(o => o.ActiveIndexFilter = "[Status] IN (0)");
+            b.Entity(b.Model.GetEntityTypes().Single().Name).Property("Status").HasConversion<string>();
+        });
+
+        Assert.Null(expected.ActiveCondition);
+        AssertProblem(EmailOtpSchemaProblem.UnsupportedConfiguration,
+            Compare(expected, Table(Binary) with { Filter = "([Status]=(0))" }), "with the mapped filter");
+    }
+
     [Theory]
     [InlineData("([Status]=(0))", "[Status] = 0")]
     [InlineData("([Status]=(0))", "\"Status\" = 0")]

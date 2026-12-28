@@ -83,7 +83,8 @@ every request and nothing is cached, so a migration takes effect with the next r
 
 It checks that `Email` and `Purpose` are `nvarchar` of the mapped length with the collation of the chosen
 [comparison](#comparison-modes), and that the table has the filtered unique index on `(Email, Purpose)` with the mapped
-filter, and that the index is enabled. Without a schema in the mapping, the table is looked up as SQL Server looks up
+filter, and that the index is enabled. A filter you mapped in another form, such as `[Status] IN (0)`, is also
+accepted when SQL Server stores it as `[Status] = 0`. Without a schema in the mapping, the table is looked up as SQL Server looks up
 EF Core's commands: in the database user's default schema, then in `dbo`. The check runs inside the context's execution
 strategy, so `EnableRetryOnFailure` also retries it.
 
@@ -148,7 +149,8 @@ The table passes when:
 - the unique index on `(Email, Purpose)` with the mapped filter is a valid B-tree index on these two key columns
   (`INCLUDE` columns are allowed), with deterministic key collations and the default operator class or
   `text_pattern_ops`, `varchar_pattern_ops` or `bpchar_pattern_ops`. On a partitioned table this is the index of the
-  parent table, which is valid only once every partition has its index.
+  parent table, which is valid only once every partition has its index. A filter you mapped in another form, such as
+  `"Status" IN (0)`, is also accepted when PostgreSQL stores it as `"Status" = 0`.
 
 Without a schema in the mapping, the table is the one EF Core uses: the first of that name in the user's `search_path`.
 The check runs inside the context's execution strategy, so `EnableRetryOnFailure` also retries it.
