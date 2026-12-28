@@ -46,7 +46,9 @@ numbers are for the samples, not recommendations; size them for your application
   cannot pass the limit. Ended windows are removed at most once a minute. At most 100,000 addresses are counted at
   once; above that, a new address gets `429` until the next cleanup makes room (fail closed), so a flood of random
   addresses cannot grow the memory without bound. `Retry-After` is then the time until that cleanup. Addresses
-  already counted are not affected.
+  already counted are not affected. This is the cost of failing closed: once the cap is reached, new addresses are
+  refused until windows end and a cleanup removes them, so an attack that sends many addresses can briefly block new
+  requests from real users. The per-client limit reduces this.
 - **The counters live in memory, per instance.** With several instances, use a shared store or a limit in front of
   the application. Behind a proxy, configure forwarded headers first, or every client shares the proxy's address.
 
