@@ -124,7 +124,7 @@ jobs:
         run: dotnet --version
 
       - name: Test on SQL Server, PostgreSQL and SQLite
-        run: dotnet test tests/EmailOtp.IntegrationTests -c Release --logger "console;verbosity=detailed" --logger "trx;LogFilePrefix=integration" --results-directory test-results/integration
+        run: dotnet test tests/EmailOtp.IntegrationTests -c Release -p:ContinuousIntegrationBuild=true --logger "console;verbosity=detailed" --logger "trx;LogFilePrefix=integration" --results-directory test-results/integration
 
       - name: Check that no test was skipped
         run: python3 .github/scripts/check-tests.py test-results/integration 3

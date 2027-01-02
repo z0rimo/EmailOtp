@@ -20,6 +20,11 @@
   </ItemGroup>
   <ItemGroup>
     <None Update="Compatibility/Baseline-*/*.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Baseline tests read the files from the output folder and record them into this folder. -->
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>BaselineSourceFolder</_Parameter1>
+      <_Parameter2>$(MSBuildProjectDirectory)$([System.IO.Path]::DirectorySeparatorChar)Compatibility</_Parameter2>
+    </AssemblyAttribute>
   </ItemGroup>
   <!-- TestPackageBaseline=true: the package is 0.2.2 or earlier. Tests of API added after 0.2.2 are left out, and
        tests of behavior changed after it expect what 0.2.2 does: on SQL Server, the 0.2 schema, so the tests of the
