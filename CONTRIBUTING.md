@@ -22,14 +22,16 @@ dotnet test samples/Samples.slnx
 
 [CI](.github/workflows/ci.yml) runs the unit tests on Linux and Windows, the integration tests on SQL Server, PostgreSQL and SQLite, the sample tests, and the API compatibility check. You do not need to set up SQL Server or PostgreSQL yourself. CI does not run on a draft pull request: mark it ready for review to run it.
 
-## Compatibility with 0.2.2
+## Compatibility with 0.3.0
 
-Applications already use the published packages, so CI compares each change with version 0.2.2:
+Applications already use the published packages, so CI compares each change with version 0.3.0:
 
 - **Public API**: `dotnet pack -c Release -o artifacts` fails if a change breaks it. `PublicApiTests` also fails if a change adds to it: after an intended change, record the list again with `EMAILOTP_RECORD_PUBLIC_API=1 dotnet test tests/EmailOtp.Tests` and include the diff of `tests/EmailOtp.Tests/PublicApi/` in the pull request.
 - **Database schema**: `SchemaBaselineTests` fails if a change would make applications add a migration. Do not re-record the `schema-*.txt` files to make it pass.
 
 If your change needs to break either one, open an issue first so we can agree on it before you write the code.
+
+The recorded files are in `tests/EmailOtp.IntegrationTests/Compatibility/`. On SQLite and PostgreSQL the schema has not changed since 0.2.0, so those tests still compare with `Baseline-0.2.0/`; SQL Server compares with `Baseline-0.3.0/`. Before 0.3.0, CI compared with 0.2.2; the 0.2.0 files are kept, and the integration tests still run against a 0.2.2 or earlier package with `-p:TestPublishedVersion=<version> -p:TestPackageBaseline=true`.
 
 ## Update the documentation in the same pull request
 
