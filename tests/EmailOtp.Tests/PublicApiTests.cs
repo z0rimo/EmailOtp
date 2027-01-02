@@ -22,21 +22,25 @@ public class PublicApiTests
             ? typeof(EmailOtpOptions).Assembly
             : typeof(ModelBuilderExtensions).Assembly;
         var actual = Describe(assembly);
-        var path = Path.Combine(Folder(), assemblyName + ".txt");
+        var fileName = assemblyName + ".txt";
 
         if (Environment.GetEnvironmentVariable("EMAILOTP_RECORD_PUBLIC_API") == "1")
         {
-            File.WriteAllText(path, actual);
+            File.WriteAllText(Path.Combine(SourceFolder(), fileName), actual);
             return;
         }
 
+        var path = Path.Combine(AppContext.BaseDirectory, "PublicApi", fileName);
         Assert.True(File.Exists(path), $"{path} is missing; record it with EMAILOTP_RECORD_PUBLIC_API=1.");
         var expected = File.ReadAllText(path).ReplaceLineEndings("\n");
         Assert.Equal(expected, actual);
     }
 
-    private static string Folder([CallerFilePath] string source = "")
-        => Path.Combine(Path.GetDirectoryName(source)!, "PublicApi");
+    // The test project folder, set at build time. [CallerFilePath] is not used: a deterministic build
+    // (ContinuousIntegrationBuild) maps source paths to /_/.
+    private static string SourceFolder()
+        => typeof(PublicApiTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(a => a.Key == "PublicApiSourceFolder").Value!;
 
     private const BindingFlags Declared =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static |

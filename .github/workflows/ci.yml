@@ -39,7 +39,7 @@ jobs:
         run: dotnet restore
 
       - name: Build
-        run: dotnet build -c Release --no-restore
+        run: dotnet build -c Release --no-restore -p:ContinuousIntegrationBuild=true
 
       - name: Test
         run: dotnet test tests/EmailOtp.Tests -c Release --no-build --logger "console;verbosity=detailed" --logger "trx;LogFilePrefix=unit" --results-directory test-results/unit
