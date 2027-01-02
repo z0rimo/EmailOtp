@@ -18,6 +18,8 @@ of the interface (a later registration wins).
 store, `VerifyAsync` must compare email and purpose exactly, and `CreatePendingAsync` must throw if it cannot store
 them exactly as given.
 `IEmailOtpIssuer` uses the same store methods as `RequestAsync`, so a store needs nothing new for it.
+The built-in EF Core store refuses calls inside a caller's transaction; a custom store should not run inside one
+either, and EmailOtp does not check this for you.
 
 To support `HashFormat = V2` and `PreviousSecrets`, a store also implements `IEmailOtpHashMatchingStore`. Its
 `VerifyAsync` follows the rules of `IEmailOtpStore.VerifyAsync`, but instead of comparing a given hash it calls

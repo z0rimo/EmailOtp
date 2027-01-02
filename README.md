@@ -134,8 +134,8 @@ Runnable samples with tests: a [minimal API](https://github.com/z0rimo/EmailOtp/
 
 - **Add rate limiting** to both endpoints, by email, IP and other abuse signals. The attempt limit protects a single
   code; it does not stop request spam. See [Rate limits](https://github.com/z0rimo/EmailOtp/blob/main/docs/rate-limits.md).
-- **Don't call `VerifyAsync` inside a transaction that may roll back.** A rollback makes a used code work again and
-  forgets wrong guesses. Don't call `RequestAsync` inside your own transaction either.
+- **Call EmailOtp outside your own transactions.** A rollback would make a used code work again and forget wrong
+  guesses. From 0.3.0 such calls are refused; on PostgreSQL, a transaction opened without EF Core is not detected.
   See [transactions](https://github.com/z0rimo/EmailOtp/blob/main/docs/usage.md#transactions).
 - **Keep responses generic.** Don't show `FailureReason` or `RemainingAttempts` to users, and
   [handle the exceptions](https://github.com/z0rimo/EmailOtp/blob/main/docs/usage.md#exceptions-to-handle).

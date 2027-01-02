@@ -40,8 +40,9 @@ namespace EmailOtp.EntityFramework;
 ///   rolls it back, even without claiming otherwise, and another request then writes the same version.
 /// Apart from the last case, an override may reload rows and save again, or swallow the exception.
 ///
-/// A caller that verifies inside its own transaction and rolls it back also undoes the counted attempt or the use
-/// of the code, which then works again.
+/// Calls inside a transaction the caller opened are refused (see <see cref="RejectCallerTransactionAsync"/>). On
+/// PostgreSQL, a transaction opened without EF Core is not detected: verifying inside one and rolling it back also
+/// undoes the counted attempt or the use of the code, which then works again.
 ///
 /// Expiry is checked before a verification saves. If that save waits for a lock, a correct code can still be accepted
 /// after it expired, by as long as the save waited. (Checking again before a commit would need a transaction of our
@@ -75,6 +76,15 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore, IEmailOtpHashM
 
     private DbSet<EmailOtpChallenge> Set => _db.Set<EmailOtpChallenge>();
 
+    /// <summary>
+    /// Refuses to issue, activate, end or verify a code inside a transaction the caller opened. Rolling such a
+    /// transaction back would undo a counted attempt, the use of a code, or the activation or end the issuer recorded
+    /// on its ticket. Checked before anything is read, written or sent. See <see cref="CallerTransactionCheck"/> for
+    /// what each provider can see; a check that cannot be made refuses too.
+    /// </summary>
+    private Task RejectCallerTransactionAsync(CancellationToken cancellationToken)
+        => CallerTransactionCheck.EnsureNoneAsync(_db, cancellationToken);
+
     public async Task CreatePendingAsync(
         EmailOtpPendingChallenge challenge, CancellationToken cancellationToken = default)
     {
@@ -82,6 +92,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore, IEmailOtpHashM
         // An empty id would let EF Core make one up, so the row would not be the one the caller asked for.
         if (challenge.Id == Guid.Empty)
             throw new ArgumentException("The challenge id must not be empty.", nameof(challenge));
+        await RejectCallerTransactionAsync(cancellationToken);
 
         // Before anything is saved or mailed: on SQL Server the table must have the structure the mapping expects, and
         // on PostgreSQL Email and Purpose must compare as plain strings. Each check returns at once on other providers.
@@ -131,6 +142,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore, IEmailOtpHashM
     {
         if (lifetime <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(lifetime), "Activation lifetime must be positive.");
+        await RejectCallerTransactionAsync(cancellationToken);
 
         // The mail is already out, so everything that can be repeated safely is repeated here rather than by the
         // caller. A retrying execution strategy only accepts a transaction it can replay as a whole; inside a
@@ -321,6 +333,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore, IEmailOtpHashM
         int maxAttempts, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(matcher);
+        await RejectCallerTransactionAsync(cancellationToken);
         for (var retry = 0; retry < MaxRetries; retry++)
         {
             try
@@ -408,6 +421,7 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore, IEmailOtpHashM
     public async Task InvalidateAsync(
         Guid challengeId, EmailOtpStoreInvalidationReason reason, CancellationToken cancellationToken = default)
     {
+        await RejectCallerTransactionAsync(cancellationToken);
         for (var retry = 0; retry < MaxRetries; retry++)
         {
             try
@@ -601,9 +615,9 @@ internal sealed class EfEmailOtpStore<TContext> : IEmailOtpStore, IEmailOtpHashM
            && string.Equals(purpose, otherPurpose, StringComparison.Ordinal);
 
     /// <summary>
-    /// Whether a verify/invalidate step that lost a deadlock may simply run again. Not inside a caller's
-    /// transaction: the server rolled that back as a whole, so only the caller can restart it. Not after a
-    /// retrying execution strategy has already given up either.
+    /// Whether a verify/invalidate step that lost a deadlock may simply run again. Not inside a transaction (a
+    /// caller's one is refused before this point; the guard stays): the server rolled that back as a whole, so only
+    /// its owner could restart it. Not after a retrying execution strategy has already given up either.
     /// </summary>
     private bool CanRetryDeadlock(Exception ex)
         => ex is not RetryLimitExceededException

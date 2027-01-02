@@ -14,7 +14,7 @@ The [README](../README.ko.md) and the guides ([design](ko/design.md), [usage](ko
 | Configuration | [`EmailOtpOptions`](../README.md#configuration-emailotpoptions): defaults and allowed ranges |
 | Core features | [Model](design.md#model): the life of a code. [Purpose](../README.md#purpose-multi-use): separate codes for each flow |
 | Entity Framework integration | [Quickstart](../README.md#quickstart-aspnet-core--ef-core) for the mapping, [Providers & storage notes](providers.md) for indexes, concurrency and cleanup |
-| Transactions | [Transactions](usage.md#transactions): where to call EmailOtp when you use your own |
+| Transactions | [Transactions](usage.md#transactions): which calls inside your own transaction are refused on each database, and where to call EmailOtp instead |
 | Sending the mail yourself | [Issuing and delivering separately](usage.md#issuing-and-delivering-separately): issue a code, send it from a worker, then confirm or report |
 | Changing the secret | [Hash format and secret rotation](usage.md#hash-format-and-secret-rotation): opt-in V2 hashes, planned rotation, removing a leaked secret |
 | Rate limits | [Rate limits](rate-limits.md): what to limit, keys that hide the address, `Retry-After`, bounded counters, several instances |

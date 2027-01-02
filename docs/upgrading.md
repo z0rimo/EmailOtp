@@ -8,6 +8,9 @@
 `Latin1_General_100_BIN2`, so the database compares them exactly, as EmailOtp does. Other databases need no migration
 for this change.
 
+**Calls inside your own transaction are now refused**, except some on PostgreSQL; see
+[calls inside your own transaction](#calls-inside-your-own-transaction).
+
 - Until the migration is applied, `RequestAsync` throws `EmailOtpSchemaException` with `MigrationMissing` and sends
   nothing. Codes issued before still verify. See [schema check](providers.md#schema-check-on-sql-server).
 - To update the packages first and migrate later, choose `EmailOtpSqlServerComparison.DatabaseCollation`. It needs no
@@ -53,6 +56,80 @@ normalizer nothing changes.
 `PreviousSecrets` with your own `IEmailOtpHasher`, or with your own store that does not implement
 `IEmailOtpHashMatchingStore`, `RequestAsync`, `VerifyAsync` and `IssueAsync` throw `InvalidOperationException` from
 the first call, and nothing is stored.
+
+### Calls inside your own transaction
+
+EmailOtp must not be called inside a database transaction that your application opened: if that transaction rolls
+back, the counted wrong guesses and the use of a code roll back with it. 0.3.0 checks for such a transaction before
+anything is stored or sent. What it can see depends on the database:
+
+| Database | What 0.3.0 does |
+|---|---|
+| SQL Server | Refuses the call inside each kind of transaction we tested: opened through EF Core, a `TransactionScope`, or without EF Core, for example directly on the connection or in SQL. Some of these fail with an error from the database client instead; either way nothing is stored. |
+| SQLite | Refuses the call inside the same kinds of transaction as on SQL Server. |
+| PostgreSQL | Refuses the call inside a transaction opened through EF Core or a `TransactionScope`. **It cannot see a transaction opened without EF Core**, for example directly on the Npgsql connection or in SQL. See [On PostgreSQL](#on-postgresql). |
+
+Tested on SQL Server 2019, 2022 (also with a UTF-8 collation) and 2025, PostgreSQL 15 to 18, and SQLite, with
+EF Core 8, 9 and 10. Distributed transactions were not tested.
+
+- A refused call throws `InvalidOperationException` whose message starts with "EmailOtp must not be called inside a
+  transaction you opened". Nothing is stored and no mail is sent. There is no option to turn the check off.
+- If EmailOtp cannot tell whether a transaction is open, it refuses the call with an `InvalidOperationException`
+  whose message starts with "EmailOtp could not check whether it is called inside a transaction".
+- On SQL Server, each call makes one more round trip to the database (two for `RequestAsync`; none for
+  `PurgeExpiredAsync`).
+- A transaction that you committed or rolled back no longer counts, even if you have not disposed of it yet.
+
+**Find these calls:** look for EmailOtp calls (`RequestAsync`, `VerifyAsync`, `IssueAsync`, `ConfirmDeliveredAsync`,
+`ReportDeliveryFailedAsync`) inside a transaction in your code, including inside
+`CreateExecutionStrategy().ExecuteAsync(...)`.
+
+**Change them:** call EmailOtp before or after your transaction. To send a code as part of a transaction, write an
+intent (an outbox row: "send a code to this address") in your transaction, and let a worker call `RequestAsync`
+after the commit. The code is created and mailed at that moment, so it is never stored in plain text. Running the
+same intent twice sends two mails; the second code replaces the first.
+
+#### On PostgreSQL
+
+**This is not fully fixed on PostgreSQL.** EmailOtp cannot see a transaction that your application opened without
+EF Core, for example directly on the Npgsql connection or in SQL. If you verify a code inside such a transaction and
+it rolls back, the counted wrong guesses and the use of the code are undone, so the attempt limit and one-time use no
+longer hold. The details are in advisory [GHSA-55w7-8pjp-6mh8](https://github.com/z0rimo/EmailOtp/security/advisories/GHSA-55w7-8pjp-6mh8).
+
+What to do:
+
+- Call EmailOtp outside your transactions: only when no transaction is open on the connection of its `DbContext`.
+  Don't request a code inside a transaction opened without EF Core either: the request can fail after the mail was
+  sent.
+- Don't share the connection of that `DbContext` with code that opens transactions without EF Core, and review code
+  that does.
+
+These steps avoid the problem; they do not make EmailOtp detect such transactions. No fixed version yet.
+
+As a safety net, 0.3.0 refuses an EmailOtp call made by mistake inside a transaction that EF Core knows about (one
+opened with `Database.BeginTransaction`, a transaction opened on the connection and passed to
+`Database.UseTransaction`, or one attached with `Database.EnlistTransaction`) or inside a `TransactionScope` created
+with `TransactionScopeAsyncFlowOption.Enabled`. This was tested on PostgreSQL 15 to 18.
+
+#### Security advisories
+
+Two security advisories describe this. They are published together and link to each other: one for what 0.3.0
+fixes, which affects versions 0.1.0 to 0.2.2, and one for the remaining PostgreSQL limit, which affects 0.1.0 and later,
+including 0.3.0, and has no fixed version yet. They are [GHSA-93m3-74qr-pqvm](https://github.com/z0rimo/EmailOtp/security/advisories/GHSA-93m3-74qr-pqvm) (fixed in 0.3.0) and [GHSA-55w7-8pjp-6mh8](https://github.com/z0rimo/EmailOtp/security/advisories/GHSA-55w7-8pjp-6mh8) (PostgreSQL).
+
+Both are for the package `Zolab.EmailOtp.EntityFramework`. An advisory names a package and its versions, not a
+database, so tools such as Dependabot or `dotnet list package --vulnerable` can show both. **On SQL Server and SQLite you can
+also see a warning for the PostgreSQL advisory after updating to 0.3.0.** It does not apply to you if you don't use
+PostgreSQL.
+
+#### PostgreSQL support and this limit
+
+These are two separate things:
+
+- **Supported versions:** PostgreSQL 15 to 18. This says which PostgreSQL versions EmailOtp is tested and maintained
+  on. See [database compatibility](INDEX.md#database-compatibility).
+- **Calls inside your own transaction** are not supported on any database or version. On PostgreSQL, EmailOtp cannot
+  always refuse them. A supported version does not make such a call safe.
 
 ## From 0.2.1
 

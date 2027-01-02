@@ -15,6 +15,10 @@
   반환되거나 오답 1회가 2회로 집계될 수 있습니다. 이때 사용자는 새 코드를 요청하면 됩니다.
   알려진 제한: `VerifyAsync`는 저장하기 전에 만료를 확인합니다. 그 저장이 락을 기다려야 하면, 맞는 코드가 만료된
   뒤에도 저장이 기다린 시간만큼 받아들여질 수 있습니다.
+- **직접 연 트랜잭션 안의 호출**은 0.3.0부터 거부합니다([업그레이드](upgrading.md#직접-연-트랜잭션-안의-호출) 참고).
+  SQL Server와 SQLite는 EF Core 없이 연 트랜잭션, 예를 들어 연결에서 직접 또는 SQL로 연 트랜잭션 안의 호출도
+  거부합니다. PostgreSQL은 그런 트랜잭션을 감지하지 못합니다. 자세한 내용은 [PostgreSQL에서](upgrading.md#postgresql에서)와
+  권고 [GHSA-55w7-8pjp-6mh8](https://github.com/z0rimo/EmailOtp/security/advisories/GHSA-55w7-8pjp-6mh8)에 있습니다.
 - **동시 발급:** activation은 기존 코드 supersede + 새 코드 promote를 **한 트랜잭션 안에서 원자적으로** 수행합니다
   (실패 시 rollback이 기존 active를 복원 → 교체 실패가 슬롯을 코드 없는 상태로 남기지 않음). SQLite에서는
   트랜잭션이 **`BEGIN IMMEDIATE`** 라서 BEGIN 시점에 write 소유권을 잡고, 같은 슬롯에 대한 두 activation이

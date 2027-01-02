@@ -61,7 +61,7 @@ public class SqlServerErrorTests
     }
 
     [Fact]
-    public async Task Deadlock_inside_a_caller_transaction_is_left_to_the_caller()
+    public async Task Caller_transaction_is_refused_before_anything_is_written()
     {
         await using var database = await SqlServerDatabase.CreateAsync();
         await using var setup = database.CreateApp();
@@ -74,11 +74,13 @@ public class SqlServerErrorTests
             .BuildServiceProvider();
         await using var transaction = await context.Database.BeginTransactionAsync();
 
-        // The server has already rolled the caller's whole transaction back; going on would run outside it.
-        await Assert.ThrowsAnyAsync<Exception>(() => services.GetRequiredService<IEmailOtpStore>()
+        // A rollback of the caller's transaction would undo the counted attempt, so the store does not start.
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => services.GetRequiredService<IEmailOtpStore>()
             .VerifyAsync(Email, EmailOtpPurposes.Login, new byte[32], 5));
 
-        Assert.Equal(1, fail.Count);
+        Assert.StartsWith("EmailOtp must not be called inside a transaction you opened", error.Message, StringComparison.Ordinal);
+        Assert.Equal(0, fail.Count);
+        Assert.Equal("0", await database.ScalarAsync("SELECT AttemptCount FROM EmailOtpChallenges"));
     }
 
     [Fact]

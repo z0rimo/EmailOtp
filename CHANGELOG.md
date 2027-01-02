@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-02
+
+### Security
+
+- Calls inside a database transaction that your application opened are now refused with `InvalidOperationException`, before anything is stored or sent. A rollback of such a transaction could undo counted wrong guesses and the use of a code. This applies on every database to transactions opened through EF Core or a `TransactionScope`, and on SQL Server and SQLite also to transactions opened without EF Core, for example on the connection or in SQL. There is no option to turn the check off. On SQL Server, each call makes one more round trip to the database (two for `RequestAsync`). Versions 0.1.0 to 0.2.2 are affected. See [calls inside your own transaction](docs/upgrading.md#calls-inside-your-own-transaction) and advisory [GHSA-93m3-74qr-pqvm](https://github.com/z0rimo/EmailOtp/security/advisories/GHSA-93m3-74qr-pqvm).
+- **PostgreSQL: not fully fixed.** EmailOtp cannot see a transaction opened without EF Core, for example on the Npgsql connection or in SQL. Don't call EmailOtp inside one. Versions 0.1.0 and later, including 0.3.0, are affected, and there is no fixed version yet. Both advisories are for the package, so tools can show the PostgreSQL advisory on SQL Server and SQLite too. See [on PostgreSQL](docs/upgrading.md#on-postgresql) and advisory [GHSA-55w7-8pjp-6mh8](https://github.com/z0rimo/EmailOtp/security/advisories/GHSA-55w7-8pjp-6mh8).
+
 ### Added
 
 - On SQL Server, a check of the table before each code is issued. If the table does not have the structure the mapping expects, for example after a migration was not applied, `RequestAsync` throws `EmailOtpSchemaException` and saves and sends nothing. Its `Problem` says why (`MigrationMissing`, `PermissionDenied`, `UnsupportedConfiguration` or `TransientError`), and `IsTransient` says whether retrying may work. It derives from `InvalidOperationException`, so a broad `catch (InvalidOperationException)` also catches it. See [schema check](docs/providers.md#schema-check-on-sql-server).
@@ -84,7 +91,8 @@ Both problems affect `Zolab.EmailOtp.EntityFramework` 0.1.0 and 0.2.0.
 
 First published version, for `net8.0`: emailed one-time codes with a storage-agnostic core and an EF Core store.
 
-[Unreleased]: https://github.com/z0rimo/EmailOtp/compare/v0.2.2...main
+[Unreleased]: https://github.com/z0rimo/EmailOtp/compare/v0.3.0...main
+[0.3.0]: https://www.nuget.org/packages/Zolab.EmailOtp/0.3.0
 [0.2.2]: https://www.nuget.org/packages/Zolab.EmailOtp/0.2.2
 [0.2.1]: https://www.nuget.org/packages/Zolab.EmailOtp/0.2.1
 [0.2.0]: https://www.nuget.org/packages/Zolab.EmailOtp/0.2.0

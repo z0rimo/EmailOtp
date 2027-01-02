@@ -169,6 +169,13 @@ public abstract class CommandBaselineTests(string provider)
             return new(result);
         }
 
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
+        {
+            _log.AppendLine(command.CommandText.Trim()).AppendLine();
+            return new(result);
+        }
+
         public override string ToString() => _log.ToString();
     }
 }

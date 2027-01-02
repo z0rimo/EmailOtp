@@ -24,9 +24,17 @@ or not the account exists.
 
 ## Transactions
 
-**Don't call `VerifyAsync` inside a transaction that may roll back.** EmailOtp writes through your `DbContext`, so a
-rollback also undoes the attempt count and the use of the code: wrong guesses stop counting, and a used code works
-again. Verify first, then start your transaction:
+**Call EmailOtp outside your own transactions.** EmailOtp writes through your `DbContext`, so a rollback of your
+transaction would also undo the attempt count and the use of the code: wrong guesses would stop counting, and a used
+code would work again. From 0.3.0, EmailOtp checks for such a transaction before anything is stored or sent:
+
+| Database | Calls refused with `InvalidOperationException` |
+|---|---|
+| SQL Server, SQLite | Inside a transaction opened through EF Core or a `TransactionScope`, and inside one opened without EF Core, for example on the connection or in SQL. Some of these fail with an error from the database client instead; either way nothing is stored. |
+| PostgreSQL | Inside a transaction opened through EF Core or a `TransactionScope`. **EmailOtp cannot see a transaction opened without EF Core**, for example on the Npgsql connection or in SQL: a verification there can be undone by a rollback, and a request there can fail after the mail was sent. Never call EmailOtp inside one, and don't share the connection of its `DbContext` with code that opens such transactions. See [On PostgreSQL](upgrading.md#on-postgresql). |
+
+Distributed transactions were not tested. There is no option to turn the check off. Verify first, then start your
+transaction:
 
 ```csharp
 var result = await otp.VerifyAsync(email, code, "password-reset", ct);
@@ -38,11 +46,12 @@ await tx.CommitAsync(ct);
 ```
 
 If the later work fails, the code stays used and the user requests a new one. With a retrying execution strategy, EF
-Core makes you wrap your own transaction in `CreateExecutionStrategy().ExecuteAsync(...)`; keep `VerifyAsync`
+Core makes you wrap your own transaction in `CreateExecutionStrategy().ExecuteAsync(...)`; keep EmailOtp calls
 outside that block.
 
-Don't call `RequestAsync` inside your own transaction either: it starts one itself, and fails after the mail was
-sent.
+The same applies to `RequestAsync`, `IssueAsync`, `ConfirmDeliveredAsync` and `ReportDeliveryFailedAsync`: call them
+before or after your transaction. To send a code as part of a transaction, see
+[Calls inside your own transaction](upgrading.md#calls-inside-your-own-transaction).
 
 ## Issuing and delivering separately
 

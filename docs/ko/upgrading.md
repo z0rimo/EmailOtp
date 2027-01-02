@@ -7,6 +7,9 @@
 **SQL Server에서는 마이그레이션이 필요합니다.** 0.3.0은 `Email`과 `Purpose`를 이진 콜레이션 `Latin1_General_100_BIN2`로
 매핑하므로, EmailOtp와 마찬가지로 DB도 두 값을 정확히 비교합니다. 다른 DB는 이 변경 때문에 마이그레이션할 필요가 없습니다.
 
+**직접 연 트랜잭션 안의 호출은 이제 거부됩니다.** PostgreSQL의 일부 경우는 예외입니다.
+[직접 연 트랜잭션 안의 호출](#직접-연-트랜잭션-안의-호출)을 보세요.
+
 - 마이그레이션을 적용하기 전까지 `RequestAsync`는 `MigrationMissing`인 `EmailOtpSchemaException`을 던지고 아무것도 보내지
   않습니다. 이미 발급한 코드는 계속 검증됩니다. [스키마 확인](providers.md#sql-server의-스키마-확인) 참고.
 - 패키지를 먼저 올리고 마이그레이션은 나중에 하려면 `EmailOtpSqlServerComparison.DatabaseCollation`을 고르세요.
@@ -48,6 +51,72 @@
 보내는 기능과 [해시 형식과 비밀 교체](usage.md#해시-형식과-비밀-교체)입니다. 직접 만든 `IEmailOtpHasher`나
 `IEmailOtpHashMatchingStore`를 구현하지 않은 직접 만든 store와 함께 `HashFormat = V2`나 `PreviousSecrets`를 켜면, 첫
 호출부터 `RequestAsync`, `VerifyAsync`, `IssueAsync`가 `InvalidOperationException`을 던지고 아무것도 저장하지 않습니다.
+
+### 직접 연 트랜잭션 안의 호출
+
+EmailOtp는 애플리케이션이 연 DB 트랜잭션 안에서 부르면 안 됩니다. 그 트랜잭션이 롤백되면 집계한 오답과 코드 사용 기록도
+함께 되돌아갑니다. 0.3.0은 무엇을 저장하거나 보내기 전에 이런 트랜잭션이 있는지 확인합니다. 무엇을 볼 수 있는지는 DB마다
+다릅니다:
+
+| DB | 0.3.0의 동작 |
+|---|---|
+| SQL Server | 시험한 모든 종류의 트랜잭션 안에서 호출을 거부합니다. EF Core나 `TransactionScope`로 연 것, 그리고 EF Core 없이, 예를 들어 연결에서 직접 또는 SQL로 연 것입니다. 일부는 DB 클라이언트의 오류로 끝나며, 어느 쪽이든 아무것도 저장되지 않습니다. |
+| SQLite | SQL Server와 같은 종류의 트랜잭션 안에서 호출을 거부합니다. |
+| PostgreSQL | EF Core나 `TransactionScope`로 연 트랜잭션 안에서 호출을 거부합니다. **EF Core 없이 연 트랜잭션은 보지 못합니다.** 예를 들어 Npgsql 연결에서 직접 또는 SQL로 연 것입니다. [PostgreSQL에서](#postgresql에서)를 보세요. |
+
+SQL Server 2019, 2022(UTF-8 데이터 정렬 포함), 2025, PostgreSQL 15~18, SQLite에서 EF Core 8, 9, 10으로 시험했습니다.
+분산 트랜잭션은 시험하지 않았습니다.
+
+- 거부된 호출은 메시지가 "EmailOtp must not be called inside a transaction you opened"로 시작하는
+  `InvalidOperationException`을 던집니다. 아무것도 저장하지 않고 메일도 보내지 않습니다. 이 확인을 끄는 옵션은 없습니다.
+- 트랜잭션이 열려 있는지 알 수 없으면, 메시지가 "EmailOtp could not check whether it is called inside a transaction"로
+  시작하는 `InvalidOperationException`으로 호출을 거부합니다.
+- SQL Server에서는 호출마다 DB 왕복이 한 번 더 생깁니다(`RequestAsync`는 두 번, `PurgeExpiredAsync`는 없음).
+- 커밋하거나 롤백한 트랜잭션은 아직 Dispose하지 않았어도 셈에 넣지 않습니다.
+
+**이런 호출 찾기:** 코드에서 트랜잭션 안에 있는 EmailOtp 호출(`RequestAsync`, `VerifyAsync`, `IssueAsync`,
+`ConfirmDeliveredAsync`, `ReportDeliveryFailedAsync`)을 찾으세요. `CreateExecutionStrategy().ExecuteAsync(...)` 안도
+포함합니다.
+
+**바꾸기:** EmailOtp를 트랜잭션 전이나 뒤에 부르세요. 트랜잭션의 일부로 코드를 보내려면, 트랜잭션 안에서는 의도("이 주소로
+코드를 보낸다"는 outbox 행)만 쓰고, 커밋 뒤에 작업자가 `RequestAsync`를 부르게 하세요. 코드는 그때 만들어지고 메일로
+나가므로 평문으로 저장되지 않습니다. 같은 의도를 두 번 처리하면 메일이 두 번 나가고, 두 번째 코드가 첫 번째를 대신합니다.
+
+#### PostgreSQL에서
+
+**PostgreSQL에서는 완전히 고쳐지지 않았습니다.** 애플리케이션이 EF Core 없이 연 트랜잭션은 EmailOtp가 보지 못합니다.
+예를 들어 Npgsql 연결에서 직접 또는 SQL로 연 것입니다. 그런 트랜잭션 안에서 코드를 검증한 뒤 롤백되면 집계한 오답과 코드
+사용 기록이 되돌아가므로, 시도 제한과 1회 사용이 지켜지지 않습니다. 자세한 내용은 권고 [GHSA-55w7-8pjp-6mh8](https://github.com/z0rimo/EmailOtp/security/advisories/GHSA-55w7-8pjp-6mh8)에 있습니다.
+
+할 일:
+
+- EmailOtp는 트랜잭션 밖에서 부르세요. 즉 EmailOtp의 `DbContext` 연결에 트랜잭션이 열려 있지 않을 때만 부르세요. EF Core
+  없이 연 트랜잭션 안에서 코드를 요청하지도 마세요. 메일을 보낸 뒤에 요청이 실패할 수 있습니다.
+- 그 `DbContext`의 연결을 EF Core 없이 트랜잭션을 여는 코드와 함께 쓰지 말고, 그런 코드가 있으면 검토하세요.
+
+이렇게 하면 문제를 피할 수 있지만, EmailOtp가 그런 트랜잭션을 감지하게 되지는 않습니다. 아직 고쳐진 버전은 없습니다.
+
+안전망으로, 0.3.0은 EF Core가 아는 트랜잭션(`Database.BeginTransaction`으로 연 것, 연결에서 열어
+`Database.UseTransaction`으로 넘긴 것, `Database.EnlistTransaction`으로 붙인 것)이나 `TransactionScopeAsyncFlowOption.Enabled`로
+만든 `TransactionScope` 안에서 실수로 부른 EmailOtp 호출을 거부합니다. PostgreSQL 15~18에서 시험했습니다.
+
+#### 보안 권고
+
+이 내용은 보안 권고 두 개에 나옵니다. 두 권고는 함께 공개되며 서로를 가리킵니다. 하나는 0.3.0이 고친 것으로 0.1.0~0.2.2에
+해당하고, 다른 하나는 PostgreSQL의 남은 한계로 0.3.0을 포함한 0.1.0 이후 버전에 해당하며 아직 고쳐진 버전이 없습니다. [GHSA-93m3-74qr-pqvm](https://github.com/z0rimo/EmailOtp/security/advisories/GHSA-93m3-74qr-pqvm)(0.3.0에서 수정)과 [GHSA-55w7-8pjp-6mh8](https://github.com/z0rimo/EmailOtp/security/advisories/GHSA-55w7-8pjp-6mh8)(PostgreSQL)입니다.
+
+둘 다 `Zolab.EmailOtp.EntityFramework` 패키지에 대한 권고입니다. 권고는 DB가 아니라 패키지와 버전을 가리키므로,
+Dependabot이나 `dotnet list package --vulnerable` 같은 도구가 둘 다 보여 줄 수 있습니다. **SQL Server와 SQLite에서도 0.3.0으로 올린 뒤 PostgreSQL 권고의
+경고가 보일 수 있습니다.** PostgreSQL을 쓰지 않는다면 해당하지 않습니다.
+
+#### PostgreSQL 지원과 이 한계
+
+둘은 서로 다른 것입니다:
+
+- **지원 버전:** PostgreSQL 15~18. EmailOtp를 어떤 PostgreSQL 버전에서 시험하고 유지하는지를 말합니다.
+  [DB 호환성(영어)](../INDEX.md#database-compatibility)을 보세요.
+- **직접 연 트랜잭션 안의 호출**은 어떤 DB와 버전에서도 지원하지 않습니다. PostgreSQL에서는 EmailOtp가 그런 호출을 늘
+  거부하지는 못합니다. 지원 버전이라고 해서 그런 호출이 안전해지지는 않습니다.
 
 ## 0.2.1에서
 

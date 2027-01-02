@@ -23,9 +23,16 @@
 
 ## 트랜잭션
 
-**롤백될 수 있는 트랜잭션 안에서 `VerifyAsync`를 호출하지 마세요.** EmailOtp는 애플리케이션의 `DbContext`로 기록하므로,
-롤백하면 시도 횟수와 코드 사용 기록도 함께 되돌아갑니다. 오답이 집계되지 않고, 이미 쓴 코드가 다시 동작합니다. 먼저
-검증한 뒤 트랜잭션을 시작하세요:
+**EmailOtp는 직접 연 트랜잭션 밖에서 호출하세요.** EmailOtp는 애플리케이션의 `DbContext`로 기록하므로, 그 트랜잭션을
+롤백하면 시도 횟수와 코드 사용 기록도 함께 되돌아갑니다. 오답이 집계되지 않고, 이미 쓴 코드가 다시 동작하게 됩니다.
+0.3.0부터 EmailOtp는 무엇을 저장하거나 보내기 전에 이런 트랜잭션이 있는지 확인합니다:
+
+| DB | `InvalidOperationException`으로 거부하는 호출 |
+|---|---|
+| SQL Server, SQLite | EF Core나 `TransactionScope`로 연 트랜잭션 안, 그리고 EF Core 없이, 예를 들어 연결에서 직접 또는 SQL로 연 트랜잭션 안. 일부는 DB 클라이언트의 오류로 끝나며, 어느 쪽이든 아무것도 저장되지 않습니다. |
+| PostgreSQL | EF Core나 `TransactionScope`로 연 트랜잭션 안. **EF Core 없이 연 트랜잭션은 EmailOtp가 보지 못합니다.** 예를 들어 Npgsql 연결에서 직접 또는 SQL로 연 것입니다. 그 안에서 한 검증은 롤백으로 되돌아갈 수 있고, 요청은 메일을 보낸 뒤 실패할 수 있습니다. 그 안에서 EmailOtp를 부르지 말고, EmailOtp의 `DbContext` 연결을 그런 트랜잭션을 여는 코드와 함께 쓰지 마세요. [PostgreSQL에서](upgrading.md#postgresql에서)를 보세요. |
+
+분산 트랜잭션은 시험하지 않았습니다. 이 확인을 끄는 옵션은 없습니다. 먼저 검증한 뒤 트랜잭션을 시작하세요:
 
 ```csharp
 var result = await otp.VerifyAsync(email, code, "password-reset", ct);
@@ -37,10 +44,11 @@ await tx.CommitAsync(ct);
 ```
 
 이후 작업이 실패해도 코드는 사용된 상태로 남으며, 사용자는 새 코드를 요청하면 됩니다. 재시도 실행 전략을 켜면 EF
-Core는 직접 여는 트랜잭션을 `CreateExecutionStrategy().ExecuteAsync(...)`로 감싸라고 요구합니다. 이때 `VerifyAsync`는
+Core는 직접 여는 트랜잭션을 `CreateExecutionStrategy().ExecuteAsync(...)`로 감싸라고 요구합니다. 이때 EmailOtp 호출은
 그 블록 밖에 두세요.
 
-`RequestAsync`도 직접 연 트랜잭션 안에서 호출하지 마세요. 내부에서 트랜잭션을 시작하므로 메일을 보낸 뒤에 실패합니다.
+`RequestAsync`, `IssueAsync`, `ConfirmDeliveredAsync`, `ReportDeliveryFailedAsync`도 같습니다. 트랜잭션 전이나 뒤에
+부르세요. 트랜잭션의 일부로 코드를 보내려면 [직접 연 트랜잭션 안의 호출](upgrading.md#직접-연-트랜잭션-안의-호출)을 보세요.
 
 ## 발급과 발송 나누기
 

@@ -18,6 +18,10 @@
   code and still return `NotFound`, or count one wrong guess as two. The user can request a new code.
   Known limitation: `VerifyAsync` checks the expiry before it saves. If that save has to wait for a lock, a correct
   code can still be accepted after it expired, by as long as the save waited.
+- **Calls inside your own transaction** are refused from 0.3.0 (see [Upgrading](upgrading.md#calls-inside-your-own-transaction)).
+  SQL Server and SQLite also refuse them inside a transaction opened without EF Core, for example on the connection
+  or in SQL. PostgreSQL cannot detect such a transaction. The details are in [On PostgreSQL](upgrading.md#on-postgresql)
+  and advisory [GHSA-55w7-8pjp-6mh8](https://github.com/z0rimo/EmailOtp/security/advisories/GHSA-55w7-8pjp-6mh8).
 - **Concurrent issuance:** activation supersedes the old code and promotes the new one **atomically in one
   transaction** (a rollback restores the old active if anything fails, so a failed replacement never leaves the
   slot with no code). On SQLite the transaction is **`BEGIN IMMEDIATE`**, which takes write ownership at BEGIN

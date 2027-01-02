@@ -95,6 +95,9 @@ public sealed class EmailOtpApp : IAsyncDisposable
 
     public Outbox Outbox { get; } = new();
 
+    /// <summary>A scope of its own, for calls that must share the scope's context.</summary>
+    public AsyncServiceScope CreateScope() => _services.CreateAsyncScope();
+
     /// <summary>Requests a code and returns the one that was sent.</summary>
     public async Task<string> RequestCodeAsync(string email)
     {

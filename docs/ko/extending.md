@@ -16,6 +16,8 @@
 `IEmailOtpStore`에는 만료 row 정기 정리를 위한 `PurgeExpiredAsync(now)`도 있습니다. store를 직접 만든다면
 `VerifyAsync`는 이메일과 purpose를 정확히 비교해야 하고, `CreatePendingAsync`는 받은 그대로 저장할 수 없으면 예외를
 던져야 합니다. `IEmailOtpIssuer`는 `RequestAsync`와 같은 store 메서드를 쓰므로 store에 새로 필요한 것은 없습니다.
+기본 EF Core store는 호출자의 트랜잭션 안에서 부르면 거부합니다. 사용자 정의 store도 그 안에서 실행되면 안 되며,
+EmailOtp가 이것을 대신 확인하지 않습니다.
 
 `HashFormat = V2`와 `PreviousSecrets`를 지원하려면 store가 `IEmailOtpHashMatchingStore`도 구현합니다. 그 `VerifyAsync`는
 `IEmailOtpStore.VerifyAsync`의 규칙을 따르되, 주어진 해시와 비교하는 대신 `matcher.Matches(storedHash)`를 부릅니다:

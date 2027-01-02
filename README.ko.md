@@ -134,8 +134,8 @@ EMAILOTP_PEPPER="$(openssl rand -base64 32)" dotnet run
 
 - **요청 제한을 추가하세요.** 두 엔드포인트 모두에 이메일, IP 등 여러 기준으로 겁니다. 시도 제한은 코드 하나만 보호할 뿐,
   요청 스팸은 막지 못합니다. [요청 제한](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/rate-limits.md)을 보세요.
-- **롤백될 수 있는 트랜잭션 안에서 `VerifyAsync`를 호출하지 마세요.** 롤백하면 이미 쓴 코드가 다시 동작하고 오답 기록이
-  사라집니다. `RequestAsync`도 직접 연 트랜잭션 안에서 호출하지 마세요.
+- **EmailOtp는 직접 연 트랜잭션 밖에서 호출하세요.** 롤백하면 이미 쓴 코드가 다시 동작하고 오답 기록이 사라집니다.
+  0.3.0부터 그런 호출은 거부됩니다. PostgreSQL에서는 EF Core 없이 연 트랜잭션을 감지하지 못합니다.
   [트랜잭션](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/usage.md#트랜잭션)을 참고하세요.
 - **응답에 구체적인 이유를 담지 마세요.** `FailureReason`과 `RemainingAttempts`를 사용자에게 보여 주지 말고,
   [예외를 처리](https://github.com/z0rimo/EmailOtp/blob/main/docs/ko/usage.md#처리해야-할-예외)하세요.

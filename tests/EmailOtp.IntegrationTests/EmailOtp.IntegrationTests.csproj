@@ -32,6 +32,7 @@
     <Compile Remove="WhiteSpaceRuleTests.cs" />
     <Compile Remove="IssuerInvariantTests.cs" />
     <Compile Remove="HashFormatInvariantTests.cs" />
+    <Compile Remove="CallerTransactionIntegrationTests.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(TestPublishedVersion)' != '' And '$(TestPackageBaseline)' == 'true'">
     <DefineConstants>$(DefineConstants);PACKAGE_BASELINE</DefineConstants>
