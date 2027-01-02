@@ -31,7 +31,7 @@ Applications already use the published packages, so CI compares each change with
 
 If your change needs to break either one, open an issue first so we can agree on it before you write the code.
 
-The recorded files are in `tests/EmailOtp.IntegrationTests/Compatibility/`. On SQLite and PostgreSQL the schema has not changed since 0.2.0, so those tests still compare with `Baseline-0.2.0/`; SQL Server compares with `Baseline-0.3.0/`. Before 0.3.0, CI compared with 0.2.2; the 0.2.0 files are kept, and the integration tests still run against a 0.2.2 or earlier package with `-p:TestPublishedVersion=<version> -p:TestPackageBaseline=true`.
+The recorded files are in `tests/EmailOtp.IntegrationTests/Compatibility/`. On SQLite and PostgreSQL the schema has not changed since 0.2.0, so those schema tests still compare with `Baseline-0.2.0/`, as do the recorded SQLite commands and the SQL Server 0.2 schema that the migration test starts from. The SQL Server schema, the SQL Server migration and the recorded commands of SQL Server and PostgreSQL compare with `Baseline-0.3.0/`. Before 0.3.0, CI compared with 0.2.2; the 0.2.0 files are kept, and the integration tests still run against a 0.2.2 or earlier package with `-p:TestPublishedVersion=<version> -p:TestPackageBaseline=true`.
 
 ## Update the documentation in the same pull request
 
