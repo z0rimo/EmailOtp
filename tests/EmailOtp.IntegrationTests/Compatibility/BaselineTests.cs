@@ -1,5 +1,5 @@
 using System.Data.Common;
-using System.Runtime.CompilerServices;
+using System.Reflection;
 using System.Text;
 using EmailOtp.EntityFramework;
 using EmailOtp.IntegrationTests.Databases;
@@ -29,12 +29,12 @@ internal static class Baseline
     /// <summary>Schema changed on SQL Server: Email and Purpose use a binary collation. Commands changed on SQL Server and PostgreSQL.</summary>
     public const string Folder030 = "Baseline-0.3.0";
 
-    public static void Check(string name, string actual, string folderName = Folder, [CallerFilePath] string source = "")
+    public static void Check(string name, string actual, string folderName = Folder)
     {
         actual = actual.ReplaceLineEndings("\n").TrimEnd() + "\n";
         if (Environment.GetEnvironmentVariable("EMAILOTP_RECORD_BASELINE") == "1")
         {
-            var folder = Path.Combine(Path.GetDirectoryName(source)!, folderName);
+            var folder = Path.Combine(SourceFolder(), folderName);
             Directory.CreateDirectory(folder);
             File.WriteAllText(Path.Combine(folder, name), actual);
             return;
@@ -42,6 +42,12 @@ internal static class Baseline
         var expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Compatibility", folderName, name));
         Assert.Equal(expected.ReplaceLineEndings("\n"), actual);
     }
+
+    // The Compatibility folder of the test project, set at build time. [CallerFilePath] is not used: a
+    // deterministic build (ContinuousIntegrationBuild) maps source paths to /_/.
+    private static string SourceFolder()
+        => typeof(Baseline).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(a => a.Key == "BaselineSourceFolder").Value!;
 }
 
 /// <summary>
