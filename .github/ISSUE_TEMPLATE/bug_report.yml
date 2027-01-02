@@ -26,7 +26,7 @@ body:
     id: package-version
     attributes:
       label: Package version
-      placeholder: Zolab.EmailOtp 0.2.2, Zolab.EmailOtp.EntityFramework 0.2.2
+      placeholder: Zolab.EmailOtp 0.3.0, Zolab.EmailOtp.EntityFramework 0.3.0
     validations:
       required: true
   - type: input
